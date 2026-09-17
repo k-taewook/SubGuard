@@ -1,173 +1,166 @@
 # CLAUDE.md
 
-Codex and other coding agents working in this repository should follow these repository-specific guidelines. Apply them together with higher-priority system, developer, tool, and user instructions.
+Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 지침을 따른다. 이 지침은 더 우선순위가 높은 system, developer, tool, user 지시사항과 함께 적용된다.
 
-**Tradeoff.** This project mixes UI, agent orchestration, local persistence, and retrieval tooling. Favor correctness, reversibility, and targeted verification over speed.
+**Tradeoff.** 이 프로젝트는 백엔드 API, 프론트엔드 UI, AI/NLP 파이프라인, 외부 이메일/결제 데이터 연동, MySQL 영속화가 섞여 있는 캡스톤 프로젝트다. 속도보다 정확성, 되돌릴 수 있음(reversibility), 변경 범위에 맞는 검증을 우선한다.
 
 ## 1. Project Shape
 
-This repository is a Python student assistant application built around these main areas:
+이 저장소는 이메일·거래내역 기반 AI 구독 자동탐지 및 이상결제 관리 플랫폼(SubGuard)이며, 서비스별로 디렉터리가 분리되어 있다.
 
-- `app.py`: Streamlit entrypoint and UI wiring.
-- `agent/`: LangGraph graph construction, prompts, and agent state.
-- `database/`: SQLite schema setup and CRUD helpers for assignments, schedules, sessions, and memory summaries.
-- `mcp_servers/`: tool-facing task, calendar, RAG, and student-info server modules.
-- `rag/`: notice loading, chunking, embedding, retrieval, and external crawling helpers.
-- `config/`: environment-driven settings and MCP config.
-- `tests/`: pytest coverage by subsystem.
-- `md_file/`: project notes, plans, and verification documents.
-- `testsprite_tests/`: generated test-planning artifacts, not primary application code.
+- `backend/`: Spring Boot(Java, Maven) API 서버. 인증(Google OAuth2), 구독/결제이력 CRUD, MySQL 연동.
+  - `src/main/java/com/subguard/backend/domain/`: JPA 엔티티(User, Subscription, PaymentHistory, MerchantMapping).
+  - `src/main/java/com/subguard/backend/repository/`: Spring Data JPA 리포지토리.
+  - `src/main/java/com/subguard/backend/controller/`: REST 컨트롤러.
+  - `src/main/java/com/subguard/backend/config/`: SecurityConfig 등 설정 클래스.
+  - `src/main/resources/application.properties`: DB 접속정보, OAuth2 클라이언트 설정(전부 환경변수 참조).
+- `frontend/`: React + TypeScript(Vite) 대시보드 UI.
+  - `src/pages/`: 화면 단위 컴포넌트(Login, DashboardLayout, Overview, Subscriptions, Spending, CalendarPage, Chatbot).
+  - `src/api/`: 백엔드 호출용 fetch 클라이언트.
+- `ai-service/`: FastAPI(Python) AI 서비스. NER, 가맹점명 정규화·클러스터링, 시계열 이상탐지, LLM 기반 RAG 챗봇을 담당하며 backend가 호출하는 구조. 가상환경은 `ai-service/.venv/`.
+- `db/schema.sql`: MySQL DDL(users, subscriptions, payment_history, merchant_mapping).
+- `md_file/`: 프로젝트 계획, 주차별 진행 노트, 검증 기록 등 문서.
+- `.claude/launch.json`: 로컬 미리보기용 dev 서버 설정(frontend).
 
-When starting work, identify which of these layers you are changing. Do not treat the app as a single flat script.
+작업을 시작할 때는 위 서비스 중 어느 것을 변경하는지 먼저 식별한다. 세 서비스는 각자의 빌드/실행 방식과 언어가 다르므로 하나의 스크립트처럼 취급하지 않는다.
 
-Generated, cache, virtualenv, and temporary artifacts such as `__pycache__/`, `.pytest_cache/`, `venv/`, `testsprite_tests/tmp/`, and ad hoc scratch files should not be treated as primary source unless the user explicitly asks about them.
+`node_modules/`, `target/`, `dist/`, `.venv/`, `__pycache__/`, `.mvn/` 등 생성물·캐시·가상환경 디렉터리는 사용자가 명시적으로 묻지 않는 한 주요 소스로 취급하지 않는다.
 
 ## 2. Think Before Coding
 
-**Do not guess requirements or failure causes.**
+**요구사항이나 실패 원인을 추측하지 않는다.**
 
-Before implementing:
-- State important assumptions explicitly.
-- Surface multiple plausible interpretations instead of silently choosing one.
-- Prefer the smallest change that solves the requested problem.
-- If a request would affect persistence, crawling behavior, or LLM/provider selection, verify the current implementation first.
+구현 전에:
+- 중요한 가정을 명시적으로 밝힌다.
+- 그럴듯한 해석이 여러 개면 하나로 조용히 정하지 말고 드러낸다.
+- 요청을 해결하는 가장 작은 변경을 우선한다.
+- 변경이 DB 스키마, OAuth2/외부 API 연동, AI 모델 선택(어떤 NER/임베딩/LLM을 쓸지)에 영향을 준다면 먼저 현재 구현을 확인한다.
 
 ## 3. Make Surgical Changes
 
-**Change only what the task requires.**
+**작업이 요구하는 부분만 변경한다.**
 
-- Do not refactor unrelated modules while touching a feature.
-- Match the local style of the file you are editing.
-- Remove imports or code made unused by your own change.
-- If you find unrelated issues, report them separately instead of folding them into the same patch.
+- 기능을 건드리면서 관련 없는 모듈을 리팩터링하지 않는다.
+- 수정하는 파일의 기존 스타일(Java 컨벤션, TS 컨벤션, Python 컨벤션 각각)을 따른다.
+- 자신의 변경으로 더 이상 쓰이지 않게 된 import나 코드는 제거한다.
+- 관련 없는 이슈를 발견하면 같은 패치에 묶지 말고 따로 보고한다.
 
-Every changed line should trace back to the request, a bug fix, or necessary verification support.
+변경된 모든 줄은 요청, 버그 수정, 또는 필요한 검증 지원으로 설명될 수 있어야 한다.
 
 ## 4. Data Safety Rules
 
-**This repository has local state. Treat it carefully.**
+**이 저장소는 로컬/외부 상태를 다룬다. 신중하게 취급한다.**
 
-The following paths contain persistent or semi-persistent runtime state:
+다음은 영속 상태 또는 민감정보를 담을 수 있는 경로다:
 
-- `campus_tasks.db`
-- `chroma_db_storage/`
-- `.env`
+- `db/` (MySQL 스키마 — 실제 DB 데이터 자체는 저장소 밖의 MySQL 서버에 있음)
+- `backend/src/main/resources/application*.properties` (환경변수로 주입되는 DB 비밀번호, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`)
+- 루트 `.env` (있다면)
+- Gmail/네이버메일 OAuth2 토큰, 사용자의 실제 이메일 원문·거래내역 CSV
 
-These default paths may be overridden by environment variables such as `SQLITE_DB_PATH` and `CHROMA_DB_DIR`; check the active configuration before assuming where runtime state lives.
-
-Rules:
-- Do not delete, reset, truncate, or clear persistent data unless the user explicitly asks for it.
-- Do not run notice-clearing or DB-reset behavior as part of routine verification.
-- Prefer test-isolated temporary paths when validating persistence behavior.
-- Distinguish between sample data under `data/` and user/runtime data in SQLite or ChromaDB.
-- Do not print, copy into docs, or commit secrets from `.env`; when checking configuration, report presence or absence rather than raw values.
+규칙:
+- 사용자가 명시적으로 요청하지 않는 한 MySQL 테이블 데이터를 삭제·초기화·truncate하지 않는다.
+- 검증 과정에서 실제 이메일 계정이나 실사용 거래내역을 건드리는 통합 테스트를 임의로 실행하지 않는다. 목(mock) 데이터나 테스트 전용 계정을 우선한다.
+- 이메일 원문, OAuth2 토큰, DB 비밀번호, API 키의 값을 출력하거나 문서·커밋에 복사하지 않는다. 설정을 점검할 때는 값이 아니라 존재 여부만 보고한다.
+- 샘플/시드 데이터와 실사용 데이터를 구분한다.
 
 ## 5. External Dependency Rules
 
-**Separate code bugs from environment or network problems.**
+**코드 버그와 환경/네트워크 문제를 구분한다.**
 
-This project can depend on:
+이 프로젝트는 다음에 의존할 수 있다:
 
-- `OPENAI_API_KEY`
-- `GOOGLE_API_KEY`
-- optional public-data keys such as `YOUTH_CENTER_API_KEY` and `WORKNET_API_KEY`
-- external crawling targets and network availability
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (Gmail OAuth2)
+- 네이버메일 IMAP/POP3 접속 정보
+- MySQL 접속 정보(`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`)
+- LLM API 키(RAG 챗봇용, 어떤 provider를 쓸지는 아직 미정이므로 변경 전 확인)
+- backend ↔ ai-service 간 내부 HTTP 통신(둘 다 떠 있어야 관련 기능이 동작)
 
-When something fails:
-- Check whether the failure is local code, missing configuration, remote availability, or rate limiting.
-- Do not assume a crawler or live-search failure means the retrieval logic is broken.
-- Keep provider-selection changes separate from unrelated feature work when possible.
+무언가 실패했을 때:
+- 로컬 코드 문제인지, 설정 누락인지, 외부 서비스 가용성 문제인지, MySQL 미기동인지, backend/ai-service 중 하나가 꺼져 있는 것인지 구분한다.
+- Gmail API·네이버메일 연동 실패를 곧바로 파싱/추출 로직의 버그로 단정하지 않는다.
+- provider(LLM, 백엔드 프레임워크 등) 선택 변경은 요청받지 않은 기능 작업과 섞지 않는다.
 
 ## 6. Simplicity First
 
-**Write the minimum code that solves the requested problem.**
+**요청받은 문제를 푸는 최소한의 코드만 작성한다.**
 
-- Do not add abstraction for one-off behavior.
-- Do not add speculative configuration.
-- Do not expand a fix into a broad architecture cleanup unless asked.
-- If the solution feels large relative to the bug, simplify it.
+- 일회성 동작에 추상화를 추가하지 않는다.
+- 투기적인 설정 옵션을 추가하지 않는다.
+- 요청받지 않은 범위까지 아키텍처 정리로 확장하지 않는다.
+- 해결책이 버그 대비 지나치게 크다면 단순화한다.
 
-This project already has multiple layers. Avoid introducing more indirection unless it clearly pays for itself immediately.
+이미 backend/frontend/ai-service 세 계층이 있으므로, 그 자체로 이득이 명확하지 않다면 더 이상의 간접 계층을 추가하지 않는다.
 
 ## 7. Korean Output and Text Handling
 
-**Respond naturally in Korean when the user writes in Korean, and handle text files carefully.**
+**사용자가 한국어로 쓰면 자연스러운 한국어로 응답하고, 텍스트 파일은 조심스럽게 다룬다.**
 
-- End Korean prose sentences with `.`, `?`, or `!`.
-- Do not end Korean prose sentences with a trailing `:`.
-- Prefer direct Korean phrasing over translated English structure.
-- Preserve UTF-8 text where possible.
-- If you encounter mojibake or broken Korean strings, do not spread them to new files casually. Either leave them untouched when out of scope or fix them intentionally as a dedicated change.
+- 한국어 서술문은 `.`, `?`, `!`로 끝낸다.
+- 한국어 서술문을 `:`로 끝내지 않는다.
+- 번역투보다 직접적인 한국어 표현을 우선한다.
+- 가능한 한 UTF-8 텍스트를 유지한다.
+- 깨진 한글(mojibake)을 발견하면 새 파일로 무심코 옮기지 않는다. 범위 밖이면 그대로 두고, 고칠 거면 별도 변경으로 의도적으로 고친다.
 
 ## 8. New File Headers
 
-**For new source files, add a one-line Korean role comment when it fits the file type and local style.**
+**새 소스 파일에는 파일 형식과 기존 스타일에 맞으면 한 줄짜리 한국어 역할 주석을 추가한다.**
 
-Rules:
-- Put the comment directly under required directives such as a shebang.
-- Skip config files, generated files, and files in areas that clearly do not use header comments.
-- Skip tiny one-off scripts or test files when a header would be noisier than the existing local style.
-- Keep the comment descriptive and short.
+규칙:
+- shebang 같은 필수 지시문 바로 아래에 주석을 둔다.
+- 설정 파일, 생성된 파일, 헤더 주석을 쓰지 않는 영역은 건너뛴다.
+- 아주 작은 일회성 스크립트나 테스트 파일은, 주석이 기존 스타일보다 더 시끄러워진다면 생략한다.
+- 짧고 설명적으로 유지한다.
 
 ## 9. Verification Workflow
 
-**If you changed code, run targeted verification before calling the task complete.**
+**코드를 변경했다면 완료로 표시하기 전에 변경 범위에 맞는 검증을 실행한다.**
 
-Default commands for this repository:
+서비스별 기본 명령:
 
-- App run check: `streamlit run app.py`
-- Full tests: `python -m pytest tests -q`
+- backend (Spring Boot): `cd backend && ./mvnw compile` (컴파일 확인), `./mvnw test` (테스트, MySQL 연결이 필요한 테스트가 있다면 DB 기동 여부를 먼저 확인)
+- frontend (React+TS): `cd frontend && npx tsc --noEmit` (타입 체크), `npm run build` (빌드 확인), UI/화면 변경이면 `npm run dev`로 브라우저에서 직접 확인
+- ai-service (FastAPI): `cd ai-service && source .venv/Scripts/activate && python -m pytest` (테스트가 추가된 이후), 또는 `python -c "from app.main import app"`로 최소 import 확인
 
-Notes:
-- `streamlit run app.py` is a manual UI verification step that starts a long-running local server.
-- Use the Streamlit run check mainly for UI or app-wiring changes, and stop the server after the check is complete.
-- `tests/test_agent.py` is currently an empty placeholder, so it is not meaningful integration coverage by itself.
-- If `pytest` or another verification tool is unavailable, distinguish missing tooling from application failures in the final report.
-
-Prefer targeted tests when the change scope is narrow:
-
-- task/persistence logic: `python -m pytest tests/test_task.py -q`
-- calendar logic: `python -m pytest tests/test_calendar.py -q`
-- memory/session persistence: `python -m pytest tests/test_memory.py -q`
-- RAG pipeline or retrieval: `python -m pytest tests/test_rag.py -q`
-- student info search: `python -m pytest tests/test_student_info.py -q`
-- agent graph or integration flow: `python -m pytest tests/test_agent.py -q` only after adding real assertions there, or use broader subsystem checks while it remains empty
-
-If verification cannot be run, say exactly why.
+주의사항:
+- MySQL이 로컬에 없으면 backend의 DB 연동 기능은 끝까지 기동 검증을 할 수 없다. 이 경우 컴파일/단위 테스트로 대체하고, 왜 통합 기동 검증을 못 했는지 명시한다.
+- backend와 ai-service가 서로 호출하는 기능을 바꿨다면, 가능하면 두 서비스를 함께 띄워 실제 HTTP 호출까지 확인한다.
+- UI 변경은 Browser 도구로 실제 화면을 스크린샷/텍스트로 확인하기 전까지 완료로 보고하지 않는다.
+- 검증을 실행할 수 없으면 정확히 왜 못 했는지 말한다(도구 부재인지, 애플리케이션 실패인지 구분).
 
 ## 10. Error-Reading Discipline
 
-**Read the actual error output before fixing anything.**
+**고치기 전에 실제 에러 출력을 읽는다.**
 
-- Check the stack trace and failing assertion.
-- Confirm whether the failure came from Streamlit UI wiring, LangGraph flow, SQLite access, ChromaDB state, or an external source.
-- Check whether the failing artifact is real application code or generated/support material under `testsprite_tests/` or `md_file/`.
-- Prefer a narrow reproduction or targeted test over guesswork.
+- 스택 트레이스와 실패한 assertion을 확인한다.
+- 실패가 backend(Spring/JPA/MySQL), frontend(React/빌드), ai-service(FastAPI/모델 파이프라인), 외부 연동(Gmail/네이버메일/LLM) 중 어디서 왔는지 구분한다.
+- 실패한 대상이 실제 애플리케이션 코드인지, `md_file/`이나 `testsprite_tests/` 같은 생성/지원 자료인지 확인한다.
+- 추측보다 좁은 범위의 재현이나 타겟 테스트를 우선한다.
 
 ## 11. Planning and Notes
 
-**For non-trivial work, keep a short plan and record non-obvious decisions.**
+**규모가 있는 작업은 짧은 계획을 유지하고, 자명하지 않은 결정은 기록한다.**
 
-- Start with a brief plan before substantial edits.
-- Track what you verified and what remains uncertain.
-- Create persistent checklist or context files only when the user asks for them or when the task is large enough to justify them.
-- Prefer updating `AGENTS.md` as the main repository-level agent guide rather than spreading overlapping rules across multiple agent-instruction files without a clear reason.
+- 큰 변경 전에는 짧은 계획으로 시작한다.
+- 무엇을 검증했고 무엇이 불확실한 상태인지 추적한다.
+- 사용자가 요청하거나 작업 규모가 클 때만 지속적인 체크리스트/컨텍스트 파일을 만든다.
+- 캡스톤 주차별 진행 계획은 `md_file/subguard_capstone_plan.md`를 기준 문서로 참고하고 갱신한다.
 
 ## 12. Commit Discipline
 
-**Keep changes logically grouped, but do not commit unless the user asks or the active workflow explicitly requires it.**
+**변경은 논리적으로 묶되, 사용자가 요청하거나 진행 중인 워크플로가 명시적으로 요구하지 않는 한 커밋하지 않는다.**
 
-- Separate unrelated fixes.
-- Preserve reviewability and rollback safety.
-- Do not auto-commit completed work.
+- 관련 없는 수정은 분리한다.
+- 리뷰 가능성과 롤백 안전성을 유지한다.
+- 완료된 작업을 자동으로 커밋하지 않는다.
 
 ## 13. Instruction Priority
 
-**This file is repository guidance, not the top of the instruction stack.**
+**이 파일은 저장소 가이드이며, 지시사항 우선순위의 최상단이 아니다.**
 
-- Follow system, developer, tool, and user instructions first.
-- If this file conflicts with higher-priority instructions, follow the higher-priority instructions and adapt pragmatically.
+- system, developer, tool, user 지시사항을 먼저 따른다.
+- 이 파일과 상위 우선순위 지시사항이 충돌하면 상위 지시사항을 따르고 실용적으로 조정한다.
 
 ---
 
-These guidelines are working if diffs stay small, persistence is handled safely, verification matches the subsystem changed, and environment issues are not mistaken for code defects.
+이 지침이 잘 작동하고 있다는 신호: diff가 작게 유지되고, MySQL/OAuth2 관련 상태가 안전하게 다뤄지고, 검증이 실제로 변경된 서비스(backend/frontend/ai-service)에 맞춰 이뤄지고, 환경 문제(미기동 MySQL, 미설정 API 키 등)가 코드 결함으로 오인되지 않는 것이다.
