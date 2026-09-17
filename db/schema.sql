@@ -1,0 +1,50 @@
+-- SubGuard MySQL 스키마 (4주차: 사용자/구독/결제이력/가맹점명 매핑)
+CREATE DATABASE IF NOT EXISTS subguard CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE subguard;
+
+CREATE TABLE IF NOT EXISTS users (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    name VARCHAR(100),
+    google_sub VARCHAR(255) UNIQUE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS merchant_mapping (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    raw_name VARCHAR(255) NOT NULL UNIQUE,
+    normalized_name VARCHAR(255) NOT NULL,
+    category VARCHAR(50)
+);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    merchant_name VARCHAR(255) NOT NULL,
+    amount DECIMAL(12, 2) NOT NULL,
+    billing_day TINYINT,
+    category VARCHAR(50),
+    status ENUM('ACTIVE', 'CANCELLED') NOT NULL DEFAULT 'ACTIVE',
+    detection_source ENUM('EMAIL', 'CSV', 'MANUAL', 'CHATBOT') NOT NULL DEFAULT 'MANUAL',
+    confidence DOUBLE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_subscriptions_user FOREIGN KEY (user_id) REFERENCES users (id)
+);
+
+CREATE TABLE IF NOT EXISTS payment_history (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    subscription_id BIGINT,
+    merchant_raw_name VARCHAR(255) NOT NULL,
+    amount DECIMAL(12, 2) NOT NULL,
+    paid_at DATE NOT NULL,
+    source ENUM('EMAIL', 'CSV') NOT NULL,
+    is_anomaly BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_payment_history_user FOREIGN KEY (user_id) REFERENCES users (id),
+    CONSTRAINT fk_payment_history_subscription FOREIGN KEY (subscription_id) REFERENCES subscriptions (id)
+);
+
+CREATE INDEX idx_subscriptions_user_id ON subscriptions (user_id);
+CREATE INDEX idx_payment_history_user_id ON payment_history (user_id);
