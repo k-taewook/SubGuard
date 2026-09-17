@@ -23,7 +23,7 @@ React+TypeScript는 실제 업계(Meta, Netflix, Airbnb, Uber, 토스, 카카오
 ### 4주차 — 프로젝트 뼈대 구축
 - 작업: 저장소 구조 확정(backend/frontend/ai-service 분리), MySQL 스키마 설계(사용자, 구독, 결제이력, 가맹점명 매핑), Spring Boot 프로젝트 생성 + 헬스체크/로그인 API 골격, React+TS 프로젝트 생성 + 로그인·대시보드 레이아웃 뼈대, Gmail OAuth2 연동 착수.
 - 발표 데모: ERD + 로그인 화면 + 화면 전환되는 빈 대시보드 레이아웃.
-- 진행 상태: **완료.** backend(엔티티/리포지토리/헬스체크/OAuth2 시큐리티 설정), frontend(로그인 화면, 5개 화면 라우팅 대시보드 레이아웃), ai-service(FastAPI 헬스체크), `db/schema.sql` 생성 완료. MySQL이 로컬에 없어 backend 실기동 검증은 아직 못 함 — 사용자가 직접 MySQL 설치 및 Google OAuth2 클라이언트 발급 필요.
+- 진행 상태: **완료.** backend(엔티티/리포지토리/헬스체크/OAuth2 시큐리티 설정), frontend(로그인 화면, 5개 화면 라우팅 대시보드 레이아웃), ai-service(FastAPI 헬스체크), `db/schema.sql` 생성 완료. Docker로 MySQL 컨테이너(`mysql-container`)를 띄우고 스키마 적용, backend를 이 컨테이너에 연결해 `/api/health` 응답(`{"status":"ok"}`)까지 실기동 검증 완료. Google OAuth2 클라이언트(`GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`)는 아직 임시값이며, 실제 발급은 5주차 Gmail 연동 때 진행.
 
 ### 5주차 — 이메일 연동
 - 작업: Gmail API(OAuth2) 완성해 영수증성 메일 수집, 네이버메일 IMAP/POP3 연동 착수.

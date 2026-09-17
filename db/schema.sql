@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     user_id BIGINT NOT NULL,
     merchant_name VARCHAR(255) NOT NULL,
     amount DECIMAL(12, 2) NOT NULL,
-    billing_day TINYINT,
+    billing_day INT,
     category VARCHAR(50),
     status ENUM('ACTIVE', 'CANCELLED') NOT NULL DEFAULT 'ACTIVE',
     detection_source ENUM('EMAIL', 'CSV', 'MANUAL', 'CHATBOT') NOT NULL DEFAULT 'MANUAL',
