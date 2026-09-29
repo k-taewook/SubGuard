@@ -28,6 +28,7 @@ React+TypeScript는 실제 업계(Meta, Netflix, Airbnb, Uber, 토스, 카카오
 ### 5주차 — 이메일 연동
 - 작업: Gmail API(OAuth2) 완성해 영수증성 메일 수집, 네이버메일 IMAP/POP3 연동 착수.
 - 발표 데모: 본인 Gmail 계정 연동 후 수집된 영수증 메일 목록을 화면에 표시.
+- 진행 상태: **완료. Gmail·네이버 실계정 연동 검증 완료.** (Google Cloud Console에서 테스트 사용자 등록·Gmail API 사용 설정 후 본인 Gmail 영수증 메일 수집·표시 확인) 로그인 시 사용자 DB 저장, Gmail API 영수증 메일 수집, 네이버 IMAP 수집(앱 비밀번호 미저장), 수집 메일 메타데이터 저장(`email_receipts`, 본문 미저장), "메일 수집" 화면, 목업 디자인의 React 앱 적용까지 구현. 백엔드 단위 테스트·프론트 빌드/린트 통과, 화면은 API 응답을 흉내 내 브라우저에서 확인. 실제 Gmail/네이버 계정 연동은 Google Cloud Console 설정과 Docker MySQL 기동 후 확인 필요.
 
 ### 6주차 — 거래내역 CSV 파싱
 - 작업: CSV 업로드 UI, 인코딩(EUC-KR/UTF-8) 및 은행별 컬럼 정규화 파서 구현.

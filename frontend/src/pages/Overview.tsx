@@ -1,25 +1,43 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { apiGet } from '../api/client';
+import './Overview.css';
 
 export default function Overview() {
-  const [backendStatus, setBackendStatus] = useState<'checking' | 'ok' | 'error'>('checking');
+  const [receiptCount, setReceiptCount] = useState<number | null>(null);
 
   useEffect(() => {
-    apiGet<{ status: string }>('/api/health')
-      .then((res) => setBackendStatus(res.status === 'ok' ? 'ok' : 'error'))
-      .catch(() => setBackendStatus('error'));
+    apiGet<unknown[]>('/api/mail/receipts')
+      .then((data) => setReceiptCount(data.length))
+      .catch(() => setReceiptCount(null));
   }, []);
 
   return (
     <div>
-      <h2>대시보드</h2>
-      <p>이번 달 총 구독 지출, 구독 개수, 전월 대비 변화가 이 화면에 표시될 예정입니다.</p>
-      <p>
-        백엔드 연결 상태:{' '}
-        {backendStatus === 'checking' && '확인 중...'}
-        {backendStatus === 'ok' && '정상 연결됨'}
-        {backendStatus === 'error' && '연결 실패 (백엔드 서버가 실행 중인지 확인하세요)'}
-      </p>
+      <div className="page-title">대시보드</div>
+
+      <div className="stat-row">
+        <div className="card stat-card">
+          <div className="stat-value">{receiptCount === null ? '—' : `${receiptCount}건`}</div>
+          <div className="stat-label">수집된 영수증 메일</div>
+        </div>
+        <div className="card stat-card">
+          <div className="stat-value">—</div>
+          <div className="stat-label">이번 달 총 구독 지출 (구독 탐지 이후 집계)</div>
+        </div>
+        <div className="card stat-card">
+          <div className="stat-value">—</div>
+          <div className="stat-label">구독 개수 (구독 탐지 이후 집계)</div>
+        </div>
+      </div>
+
+      <div className="card overview-next">
+        <div className="card-title">시작하기</div>
+        <p className="muted">
+          <Link to="/mail">메일 수집</Link> 화면에서 Gmail·네이버 메일의 영수증을 가져오면, 이후 단계에서 구독 서비스와 결제일을 자동으로
+          찾아냅니다.
+        </p>
+      </div>
     </div>
   );
 }

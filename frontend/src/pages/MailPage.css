@@ -1,0 +1,98 @@
+.mail-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 24px;
+}
+
+.mail-desc {
+  font-size: 14px;
+  margin: 0 0 16px;
+}
+
+.mail-status {
+  font-size: 14px;
+  margin: 12px 0 0;
+}
+
+.mail-status-ok {
+  color: #1e8a4c;
+}
+
+.naver-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.naver-form input {
+  flex: 1 1 160px;
+  height: 42px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 14px;
+}
+
+.mail-list {
+  margin-top: 24px;
+}
+
+.mail-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.mail-table th {
+  text-align: left;
+  background: var(--panel);
+  padding: 12px 14px;
+  font-weight: 700;
+}
+
+.mail-table td {
+  padding: 12px 14px;
+  border-top: 1px solid var(--panel);
+  vertical-align: top;
+}
+
+.mail-sender {
+  max-width: 240px;
+}
+
+.mail-sender-address {
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.mail-subject {
+  font-weight: 500;
+}
+
+.mail-snippet {
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.mail-date {
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.provider-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.provider-gmail {
+  background: #fde8e7;
+  color: #c5221f;
+}
+
+.provider-naver {
+  background: #e1f5ea;
+  color: #1e8a4c;
+}

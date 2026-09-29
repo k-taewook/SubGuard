@@ -3,38 +3,80 @@
   min-height: 100vh;
 }
 
+.layout-message {
+  padding: 40px;
+}
+
 .sidebar {
-  width: 220px;
-  background: #1f2430;
+  width: 260px;
+  flex-shrink: 0;
+  background: var(--navy);
   color: #fff;
-  padding: 24px 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .sidebar-title {
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 700;
-  padding: 0 24px 24px;
+  padding: 32px 24px;
 }
 
 .nav-item {
-  display: block;
-  padding: 12px 24px;
-  color: #c7cbd4;
+  display: flex;
+  align-items: center;
+  height: 52px;
+  padding: 0 24px;
+  color: var(--ice);
   text-decoration: none;
-  font-size: 14px;
+  font-weight: 500;
 }
 
 .nav-item:hover {
-  background: #2a3040;
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .nav-item.active {
-  background: #35507a;
+  background: var(--secondary);
   color: #fff;
+}
+
+.nav-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 14px;
+}
+
+.sidebar-user {
+  margin-top: auto;
+  padding: 20px 24px 28px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.sidebar-user-name {
+  font-weight: 500;
+}
+
+.sidebar-user-email {
+  font-size: 12px;
+  color: var(--ice);
+  margin-bottom: 12px;
+  word-break: break-all;
+}
+
+.logout-button {
+  background: transparent;
+  color: var(--ice);
+  border: 1px solid rgba(202, 220, 252, 0.4);
+  border-radius: 6px;
+  padding: 6px 14px;
+  font-size: 13px;
 }
 
 .content {
   flex: 1;
-  padding: 32px;
-  background: #f5f6f8;
+  min-width: 0;
+  padding: 40px;
 }

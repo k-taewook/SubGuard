@@ -9,16 +9,19 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
 이 저장소는 이메일·거래내역 기반 AI 구독 자동탐지 및 이상결제 관리 플랫폼(SubGuard)이며, 서비스별로 디렉터리가 분리되어 있다.
 
 - `backend/`: Spring Boot(Java, Maven) API 서버. 인증(Google OAuth2), 구독/결제이력 CRUD, MySQL 연동.
-  - `src/main/java/com/subguard/backend/domain/`: JPA 엔티티(User, Subscription, PaymentHistory, MerchantMapping).
+  - `src/main/java/com/subguard/backend/domain/`: JPA 엔티티(User, Subscription, PaymentHistory, MerchantMapping, EmailReceipt).
   - `src/main/java/com/subguard/backend/repository/`: Spring Data JPA 리포지토리.
   - `src/main/java/com/subguard/backend/controller/`: REST 컨트롤러.
   - `src/main/java/com/subguard/backend/config/`: SecurityConfig 등 설정 클래스.
-  - `src/main/resources/application.properties`: DB 접속정보, OAuth2 클라이언트 설정(전부 환경변수 참조).
-- `frontend/`: React + TypeScript(Vite) 대시보드 UI.
-  - `src/pages/`: 화면 단위 컴포넌트(Login, DashboardLayout, Overview, Subscriptions, Spending, CalendarPage, Chatbot).
-  - `src/api/`: 백엔드 호출용 fetch 클라이언트.
+  - `src/main/java/com/subguard/backend/service/`: 사용자 저장·조회 등 공통 서비스.
+  - `src/main/java/com/subguard/backend/mail/`: Gmail API·네이버 IMAP 영수증 메일 수집, 영수증 키워드 판별, 수집 메일 메타데이터 저장.
+  - `src/main/resources/application.properties`: DB 접속정보, OAuth2 클라이언트 설정, 프론트엔드 주소(전부 환경변수 참조).
+- `frontend/`: React + TypeScript(Vite) 대시보드 UI. 색상·카드 스타일은 `src/index.css`의 CSS 변수와 공통 클래스를 따른다.
+  - `src/pages/`: 화면 단위 컴포넌트(Login, DashboardLayout, Overview, MailPage, Subscriptions, Spending, CalendarPage, Chatbot).
+  - `src/api/`: 백엔드 호출용 fetch 클라이언트. 401 응답은 로그인 화면으로 보내는 신호로 쓰므로, 로그인 세션과 무관한 인증 실패(예: 네이버 앱 비밀번호 오류)는 백엔드에서 401이 아닌 다른 상태 코드로 반환한다.
 - `ai-service/`: FastAPI(Python) AI 서비스. NER, 가맹점명 정규화·클러스터링, 시계열 이상탐지, LLM 기반 RAG 챗봇을 담당하며 backend가 호출하는 구조. 가상환경은 `ai-service/.venv/`.
-- `db/schema.sql`: MySQL DDL(users, subscriptions, payment_history, merchant_mapping).
+- `db/schema.sql`: 새 DB용 MySQL 전체 DDL(users, subscriptions, payment_history, merchant_mapping, email_receipts).
+- `db/migrations/`: 이미 스키마가 적용된 DB에 추가로 적용하는 변경분. 스키마를 바꿀 때는 `schema.sql`과 새 마이그레이션 파일을 함께 갱신한다.
 - `md_file/`: 프로젝트 계획, 주차별 진행 노트, 검증 기록 등 문서.
 - `.claude/launch.json`: 로컬 미리보기용 dev 서버 설정(frontend).
 
@@ -118,7 +121,7 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
 
 서비스별 기본 명령:
 
-- backend (Spring Boot): `cd backend && ./mvnw compile` (컴파일 확인), `./mvnw test` (테스트, MySQL 연결이 필요한 테스트가 있다면 DB 기동 여부를 먼저 확인)
+- backend (Spring Boot): `cd backend && ./mvnw compile` (컴파일 확인), `./mvnw test` (테스트, MySQL 연결이 필요한 테스트가 있다면 DB 기동 여부를 먼저 확인). DB 없이 도는 단위 테스트만 돌릴 때는 `./mvnw test -Dtest=MailParsingTest`처럼 클래스를 지정한다(`BackendApplicationTests`는 MySQL이 필요).
 - frontend (React+TS): `cd frontend && npx tsc --noEmit` (타입 체크), `npm run build` (빌드 확인), UI/화면 변경이면 `npm run dev`로 브라우저에서 직접 확인
 - ai-service (FastAPI): `cd ai-service && source .venv/Scripts/activate && python -m pytest` (테스트가 추가된 이후), 또는 `python -c "from app.main import app"`로 최소 import 확인
 

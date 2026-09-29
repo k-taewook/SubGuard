@@ -7,16 +7,28 @@
 - `backend/` — Spring Boot(Java) API 서버. 인증(Gmail OAuth2), 구독/결제이력 CRUD, MySQL 연동.
 - `frontend/` — React + TypeScript(Vite) 대시보드 UI.
 - `ai-service/` — FastAPI(Python) AI 서비스. NER, 가맹점명 정규화, 시계열 이상탐지, LLM 기반 RAG 챗봇을 담당하며 backend가 호출한다.
-- `db/schema.sql` — MySQL 스키마(사용자, 구독, 결제이력, 가맹점명 매핑).
+- `db/schema.sql` — MySQL 전체 스키마(사용자, 구독, 결제이력, 가맹점명 매핑, 수집 메일 메타데이터). 새 DB에 적용한다.
+- `db/migrations/` — 이미 스키마가 적용된 기존 DB에 추가로 적용하는 변경분.
 
 ## 로컬 실행
+
+### DB
+새 DB는 `db/schema.sql`을 적용한다. 기존 DB는 `db/migrations/`의 파일을 번호 순서대로 적용한다.
+```
+docker exec -i mysql-container mysql -u root -p<비밀번호> < db/migrations/002_email_receipts.sql
+```
 
 ### backend
 ```
 cd backend
 DB_USERNAME=<user> DB_PASSWORD=<pw> GOOGLE_CLIENT_ID=<id> GOOGLE_CLIENT_SECRET=<secret> ./mvnw spring-boot:run
 ```
-`db/schema.sql`을 먼저 MySQL에 적용해야 한다.
+Google OAuth2 클라이언트의 승인된 리디렉션 URI에 `http://localhost:8080/login/oauth2/code/google`을 등록해야 한다. 로그인 후 이동할 프론트엔드 주소는 `FRONTEND_URL`(기본값 `http://localhost:5173`)로 바꿀 수 있다.
+
+### 메일 수집
+- Gmail: Google 로그인 시 `gmail.readonly` 권한에 동의하면 "메일 수집" 화면에서 최근 1년간 영수증성 메일을 가져온다. Google Cloud Console에서 Gmail API를 사용 설정해야 한다.
+- 네이버: 네이버 메일 환경설정에서 IMAP 사용을 켜고, 네이버 보안설정에서 애플리케이션 비밀번호를 발급해 입력한다. 비밀번호는 저장하지 않는다.
+- 메일 본문은 저장하지 않고 발신자·제목·미리보기·수신일만 `email_receipts` 테이블에 저장한다.
 
 ### frontend
 ```
@@ -34,4 +46,4 @@ uvicorn app.main:app --reload --port 8000
 ```
 
 ## 진행 계획
-주차별 진행 계획은 `.claude/plans` 또는 세션 기록의 "SubGuard 캡스톤 4~15주차 진행 계획" 문서를 참고한다.
+주차별 진행 계획은 `md_file/subguard_capstone_plan.md`를 참고한다.

@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Login from './pages/Login';
 import DashboardLayout from './pages/DashboardLayout';
 import Overview from './pages/Overview';
+import MailPage from './pages/MailPage';
 import Subscriptions from './pages/Subscriptions';
 import Spending from './pages/Spending';
 import CalendarPage from './pages/CalendarPage';
@@ -14,6 +15,7 @@ function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/" element={<DashboardLayout />}>
           <Route index element={<Overview />} />
+          <Route path="mail" element={<MailPage />} />
           <Route path="subscriptions" element={<Subscriptions />} />
           <Route path="spending" element={<Spending />} />
           <Route path="calendar" element={<CalendarPage />} />

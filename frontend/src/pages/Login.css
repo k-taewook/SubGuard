@@ -1,37 +1,83 @@
 .login-page {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
-  background: #f5f6f8;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.login-circle {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.login-circle-1 {
+  top: -150px;
+  right: -100px;
+  width: 400px;
+  height: 400px;
+  background: rgba(6, 90, 130, 0.2);
+}
+
+.login-circle-2 {
+  bottom: -120px;
+  left: -150px;
+  width: 320px;
+  height: 320px;
+  background: rgba(28, 114, 147, 0.2);
 }
 
 .login-card {
+  position: relative;
+  width: 480px;
+  max-width: calc(100% - 32px);
   background: #fff;
-  padding: 48px 40px;
-  border-radius: 12px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  border-radius: 16px;
+  padding: 48px;
+  box-shadow: 0 8px 24px rgba(27, 36, 48, 0.12);
   text-align: center;
-  max-width: 360px;
 }
 
 .login-card h1 {
-  margin: 0 0 8px;
-  font-size: 28px;
+  font-size: 36px;
+  font-weight: 700;
+  color: var(--navy);
 }
 
-.login-card p {
-  color: #666;
-  margin: 0 0 24px;
-  font-size: 14px;
+.login-card > p {
+  color: var(--muted);
+  margin: 12px 0 32px;
 }
 
 .google-login-button {
-  display: inline-block;
-  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 52px;
   background: #4285f4;
   color: #fff;
-  border-radius: 6px;
+  border-radius: 8px;
   text-decoration: none;
   font-weight: 500;
+}
+
+.g-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  color: #4285f4;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.login-card > .login-error {
+  color: var(--danger);
+  margin: 16px 0 0;
 }

@@ -1,0 +1,37 @@
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 24px;
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 130px;
+}
+
+.stat-value {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.stat-label {
+  font-size: 14px;
+  color: var(--muted);
+  margin-top: 8px;
+}
+
+.overview-next {
+  margin-top: 24px;
+}
+
+.overview-next p {
+  margin: 0;
+}
+
+.overview-next a {
+  color: var(--primary);
+  font-weight: 500;
+}
