@@ -15,9 +15,11 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
   - `src/main/java/com/subguard/backend/config/`: SecurityConfig 등 설정 클래스.
   - `src/main/java/com/subguard/backend/service/`: 사용자 저장·조회 등 공통 서비스.
   - `src/main/java/com/subguard/backend/mail/`: Gmail API·네이버 IMAP 영수증 메일 수집, 영수증 키워드 판별, 수집 메일 메타데이터 저장.
+  - `src/main/java/com/subguard/backend/transaction/`: 은행·카드사 거래내역 CSV 파싱(인코딩 판별, 열 이름 정규화)과 `payment_history` 중복 없는 저장.
+  - `src/test/resources/transactions/`: 거래내역 CSV 샘플(가짜 데이터, 은행 EUC-KR·카드 UTF-8). 단위 테스트와 시연에 함께 쓴다.
   - `src/main/resources/application.properties`: DB 접속정보, OAuth2 클라이언트 설정, 프론트엔드 주소(전부 환경변수 참조).
 - `frontend/`: React + TypeScript(Vite) 대시보드 UI. 색상·카드 스타일은 `src/index.css`의 CSS 변수와 공통 클래스를 따른다.
-  - `src/pages/`: 화면 단위 컴포넌트(Login, DashboardLayout, Overview, MailPage, Subscriptions, Spending, CalendarPage, Chatbot).
+  - `src/pages/`: 화면 단위 컴포넌트(Login, DashboardLayout, Overview, MailPage, TransactionsPage, Subscriptions, Spending, CalendarPage, Chatbot).
   - `src/api/`: 백엔드 호출용 fetch 클라이언트. 401 응답은 로그인 화면으로 보내는 신호로 쓰므로, 로그인 세션과 무관한 인증 실패(예: 네이버 앱 비밀번호 오류)는 백엔드에서 401이 아닌 다른 상태 코드로 반환한다.
 - `ai-service/`: FastAPI(Python) AI 서비스. NER, 가맹점명 정규화·클러스터링, 시계열 이상탐지, LLM 기반 RAG 챗봇을 담당하며 backend가 호출하는 구조. 가상환경은 `ai-service/.venv/`.
 - `db/schema.sql`: 새 DB용 MySQL 전체 DDL(users, subscriptions, payment_history, merchant_mapping, email_receipts).
@@ -58,7 +60,7 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
 
 - `db/` (MySQL 스키마 — 실제 DB 데이터 자체는 저장소 밖의 MySQL 서버에 있음)
 - `backend/src/main/resources/application*.properties` (환경변수로 주입되는 DB 비밀번호, `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`)
-- 루트 `.env` (있다면)
+- 루트 `.env` (있다면), `backend/.env` (backend 실행 시 자동으로 읽는 로컬 비밀값 파일, 형식은 `backend/.env.example`)
 - Gmail/네이버메일 OAuth2 토큰, 사용자의 실제 이메일 원문·거래내역 CSV
 
 규칙:
@@ -121,7 +123,7 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
 
 서비스별 기본 명령:
 
-- backend (Spring Boot): `cd backend && ./mvnw compile` (컴파일 확인), `./mvnw test` (테스트, MySQL 연결이 필요한 테스트가 있다면 DB 기동 여부를 먼저 확인). DB 없이 도는 단위 테스트만 돌릴 때는 `./mvnw test -Dtest=MailParsingTest`처럼 클래스를 지정한다(`BackendApplicationTests`는 MySQL이 필요).
+- backend (Spring Boot): `cd backend && ./mvnw compile` (컴파일 확인), `./mvnw test` (테스트, MySQL 연결이 필요한 테스트가 있다면 DB 기동 여부를 먼저 확인). DB 없이 도는 단위 테스트만 돌릴 때는 `./mvnw test -Dtest='MailParsingTest,CsvParsingTest'`처럼 클래스를 지정한다(`BackendApplicationTests`는 MySQL이 필요).
 - frontend (React+TS): `cd frontend && npx tsc --noEmit` (타입 체크), `npm run build` (빌드 확인), UI/화면 변경이면 `npm run dev`로 브라우저에서 직접 확인
 - ai-service (FastAPI): `cd ai-service && source .venv/Scripts/activate && python -m pytest` (테스트가 추가된 이후), 또는 `python -c "from app.main import app"`로 최소 import 확인
 

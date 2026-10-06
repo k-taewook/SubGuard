@@ -34,8 +34,8 @@ export default function Overview() {
       <div className="card overview-next">
         <div className="card-title">시작하기</div>
         <p className="muted">
-          <Link to="/mail">메일 수집</Link> 화면에서 Gmail·네이버 메일의 영수증을 가져오면, 이후 단계에서 구독 서비스와 결제일을 자동으로
-          찾아냅니다.
+          <Link to="/mail">메일 수집</Link> 화면에서 Gmail·네이버 메일의 영수증을 가져오고, <Link to="/transactions">거래내역</Link>{' '}
+          화면에서 은행·카드사 CSV를 올리면, 이후 단계에서 구독 서비스와 결제일을 자동으로 찾아냅니다.
         </p>
       </div>
     </div>

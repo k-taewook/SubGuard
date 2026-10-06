@@ -31,6 +31,10 @@ export function apiPost<T>(path: string, body?: unknown): Promise<T> {
   });
 }
 
+export function apiUpload<T>(path: string, form: FormData): Promise<T> {
+  return request<T>(path, { method: 'POST', body: form });
+}
+
 export function googleLoginUrl(): string {
   return `${API_BASE_URL}/oauth2/authorization/google`;
 }

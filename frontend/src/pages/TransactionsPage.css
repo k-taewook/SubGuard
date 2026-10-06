@@ -1,0 +1,96 @@
+.tx-desc {
+  font-size: 14px;
+  margin: 0 0 16px;
+}
+
+.tx-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.tx-upload input[type='file'] {
+  flex: 1 1 260px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: var(--bg);
+}
+
+.tx-status {
+  font-size: 14px;
+  margin: 12px 0 0;
+}
+
+.tx-status-ok {
+  color: #1e8a4c;
+}
+
+.tx-result {
+  margin-top: 16px;
+}
+
+.tx-result-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.tx-result-grid > div {
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.tx-result-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.tx-result-value {
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.tx-list {
+  margin-top: 24px;
+}
+
+.tx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.tx-table th {
+  text-align: left;
+  background: var(--panel);
+  padding: 12px 14px;
+  font-weight: 700;
+}
+
+.tx-table td {
+  padding: 12px 14px;
+  border-top: 1px solid var(--panel);
+}
+
+.tx-table .tx-amount {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.tx-date {
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.source-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--ice);
+  color: var(--primary);
+}

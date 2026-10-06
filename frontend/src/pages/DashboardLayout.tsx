@@ -6,6 +6,7 @@ import './DashboardLayout.css';
 const NAV_ITEMS = [
   { to: '/', label: '대시보드' },
   { to: '/mail', label: '메일 수집' },
+  { to: '/transactions', label: '거래내역' },
   { to: '/subscriptions', label: '구독 목록' },
   { to: '/spending', label: '지출 분석' },
   { to: '/calendar', label: '수동 등록' },

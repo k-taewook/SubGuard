@@ -2,3 +2,6 @@
 .idea/
 .vscode/
 *.log
+
+# 개인 문서·발표자료 (GitHub에 올리지 않음)
+md_file/
