@@ -1,0 +1,121 @@
+.extract-card {
+  margin-top: 24px;
+}
+
+.extract-desc {
+  font-size: 14px;
+  margin: 0 0 12px;
+}
+
+.extract-samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.extract-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.extract-form input,
+.extract-form textarea {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font: inherit;
+}
+
+.extract-form textarea {
+  grid-column: 1 / -1;
+  resize: vertical;
+}
+
+.extract-form button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.extract-result {
+  margin-top: 20px;
+}
+
+.extract-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.extract-fields > div {
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
+.extract-field-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.extract-field-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--navy);
+  word-break: break-all;
+}
+
+.extract-field-source {
+  font-size: 12px;
+  color: var(--secondary);
+  margin-top: 2px;
+}
+
+.extract-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 8px;
+  font-size: 13px;
+}
+
+.extract-text {
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.extract-card mark {
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-weight: 500;
+}
+
+.hl-amount {
+  background: #dff3e7;
+  color: #1e6b3f;
+}
+
+.hl-date {
+  background: #dbe9fb;
+  color: #1a4f8f;
+}
+
+.hl-org {
+  background: #ece3fa;
+  color: #5b2fa0;
+}
+
+.hl-other {
+  background: var(--panel);
+  color: var(--muted);
+}

@@ -1,3 +1,9 @@
 fastapi
 uvicorn[standard]
 pydantic
+# 한국어 NER 모델(KoELECTRA) 실행
+transformers
+torch
+# 테스트
+pytest
+httpx

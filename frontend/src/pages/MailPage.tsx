@@ -2,9 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, apiGet, apiPost } from '../api/client';
+import ExtractTester from './ExtractTester';
 import './MailPage.css';
 
 type Provider = 'GMAIL' | 'NAVER';
+type MailType = 'PAID' | 'SCHEDULED' | 'OTHER';
+
+const MAIL_TYPE_LABEL: Record<MailType, string> = { PAID: '결제 완료', SCHEDULED: '결제 예고', OTHER: '기타' };
 
 type Receipt = {
   id: number;
@@ -13,9 +17,15 @@ type Receipt = {
   subject: string | null;
   snippet: string | null;
   receivedAt: string | null;
+  merchant: string | null;
+  amount: number | null;
+  currency: string | null;
+  billedOn: string | null;
+  nextBillingOn: string | null;
+  mailType: MailType | null;
 };
 
-type SyncResponse = { provider: Provider; fetched: number; saved: number };
+type SyncResponse = { provider: Provider; fetched: number; saved: number; extracted: number; aiAvailable: boolean };
 
 type Status = { kind: 'idle' } | { kind: 'loading' } | { kind: 'done'; text: string } | { kind: 'error'; text: string };
 
@@ -33,6 +43,16 @@ function splitSender(sender: string | null): { name: string; address: string | n
   return { name: match[1] || match[2], address: match[1] ? match[2] : null };
 }
 
+function syncMessage(res: SyncResponse) {
+  const text = `영수증 메일 ${res.fetched}건 확인, 새로 ${res.saved}건 저장, ${res.extracted}건 정보 추출했습니다.`;
+  return res.aiAvailable ? text : `${text} AI 서비스(8000번)가 꺼져 있어 정보 추출은 건너뛰었습니다.`;
+}
+
+function formatAmount(amount: number, currency: string | null) {
+  if (currency === 'USD') return `$${amount.toFixed(2)}`;
+  return `${amount.toLocaleString('ko-KR')}원`;
+}
+
 function StatusLine({ status }: { status: Status }) {
   if (status.kind === 'loading') return <p className="muted mail-status">가져오는 중...</p>;
   if (status.kind === 'done') return <p className="mail-status mail-status-ok">{status.text}</p>;
@@ -40,14 +60,66 @@ function StatusLine({ status }: { status: Status }) {
   return null;
 }
 
+type ImapSyncFormProps = {
+  path: string;
+  idPlaceholder: string;
+  passwordPlaceholder: string;
+  onSynced: () => void;
+  onError: (e: unknown) => string;
+};
+
+// 아이디·애플리케이션(앱) 비밀번호로 IMAP 수집을 요청하는 폼. 비밀번호는 제출 후 바로 지운다
+function ImapSyncForm({ path, idPlaceholder, passwordPlaceholder, onSynced, onError }: ImapSyncFormProps) {
+  const [status, setStatus] = useState<Status>({ kind: 'idle' });
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setStatus({ kind: 'loading' });
+    try {
+      const res = await apiPost<SyncResponse>(path, { username, appPassword: password });
+      setStatus({ kind: 'done', text: syncMessage(res) });
+      onSynced();
+    } catch (e) {
+      setStatus({ kind: 'error', text: onError(e) });
+    } finally {
+      setPassword('');
+    }
+  };
+
+  return (
+    <>
+      <form className="imap-form" onSubmit={submit}>
+        <input
+          placeholder={idPlaceholder}
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          autoComplete="username"
+          required
+        />
+        <input
+          type="password"
+          placeholder={passwordPlaceholder}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoComplete="off"
+          required
+        />
+        <button className="btn-primary" type="submit" disabled={status.kind === 'loading'}>
+          가져오기
+        </button>
+      </form>
+      <StatusLine status={status} />
+    </>
+  );
+}
+
 export default function MailPage() {
   const navigate = useNavigate();
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [gmailStatus, setGmailStatus] = useState<Status>({ kind: 'idle' });
-  const [naverStatus, setNaverStatus] = useState<Status>({ kind: 'idle' });
-  const [naverId, setNaverId] = useState('');
-  const [naverPassword, setNaverPassword] = useState('');
 
   const handleError = useCallback(
     (e: unknown): string => {
@@ -76,27 +148,10 @@ export default function MailPage() {
     setGmailStatus({ kind: 'loading' });
     try {
       const res = await apiPost<SyncResponse>('/api/mail/gmail/sync');
-      setGmailStatus({ kind: 'done', text: `영수증 메일 ${res.fetched}건 확인, 새로 ${res.saved}건 저장했습니다.` });
+      setGmailStatus({ kind: 'done', text: syncMessage(res) });
       loadReceipts();
     } catch (e) {
       setGmailStatus({ kind: 'error', text: handleError(e) });
-    }
-  };
-
-  const syncNaver = async (event: FormEvent) => {
-    event.preventDefault();
-    setNaverStatus({ kind: 'loading' });
-    try {
-      const res = await apiPost<SyncResponse>('/api/mail/naver/sync', {
-        username: naverId,
-        appPassword: naverPassword,
-      });
-      setNaverStatus({ kind: 'done', text: `영수증 메일 ${res.fetched}건 확인, 새로 ${res.saved}건 저장했습니다.` });
-      loadReceipts();
-    } catch (e) {
-      setNaverStatus({ kind: 'error', text: handleError(e) });
-    } finally {
-      setNaverPassword('');
     }
   };
 
@@ -112,6 +167,17 @@ export default function MailPage() {
             Gmail에서 가져오기
           </button>
           <StatusLine status={gmailStatus} />
+          <div className="mail-divider">또는 Gmail 앱 비밀번호로 가져오기 (게스트 시연용)</div>
+          <p className="muted mail-desc">
+            Google 계정 → 보안 → 2단계 인증을 켠 뒤 &lsquo;앱 비밀번호&rsquo;를 발급해 입력하세요. 비밀번호는 저장되지 않습니다.
+          </p>
+          <ImapSyncForm
+            path="/api/mail/gmail-imap/sync"
+            idPlaceholder="Gmail 주소"
+            passwordPlaceholder="앱 비밀번호 (16자리)"
+            onSynced={loadReceipts}
+            onError={handleError}
+          />
         </section>
 
         <section className="card">
@@ -120,27 +186,13 @@ export default function MailPage() {
             네이버 메일 환경설정에서 IMAP 사용을 켜고, 네이버 보안설정에서 발급한 애플리케이션 비밀번호를 입력하세요.
             비밀번호는 저장되지 않습니다.
           </p>
-          <form className="naver-form" onSubmit={syncNaver}>
-            <input
-              placeholder="네이버 아이디"
-              value={naverId}
-              onChange={(e) => setNaverId(e.target.value)}
-              autoComplete="username"
-              required
-            />
-            <input
-              type="password"
-              placeholder="애플리케이션 비밀번호"
-              value={naverPassword}
-              onChange={(e) => setNaverPassword(e.target.value)}
-              autoComplete="off"
-              required
-            />
-            <button className="btn-primary" type="submit" disabled={naverStatus.kind === 'loading'}>
-              가져오기
-            </button>
-          </form>
-          <StatusLine status={naverStatus} />
+          <ImapSyncForm
+            path="/api/mail/naver/sync"
+            idPlaceholder="네이버 아이디"
+            passwordPlaceholder="애플리케이션 비밀번호"
+            onSynced={loadReceipts}
+            onError={handleError}
+          />
         </section>
       </div>
 
@@ -157,6 +209,7 @@ export default function MailPage() {
                 <th>출처</th>
                 <th>발신자</th>
                 <th>제목</th>
+                <th>추출 결과</th>
                 <th>수신일</th>
               </tr>
             </thead>
@@ -178,6 +231,33 @@ export default function MailPage() {
                       <div className="mail-subject">{r.subject ?? '(제목 없음)'}</div>
                       {r.snippet && <div className="mail-snippet muted">{r.snippet}</div>}
                     </td>
+                    <td className="mail-extracted">
+                      {r.mailType || r.merchant || r.amount !== null || r.billedOn ? (
+                        <>
+                          {r.mailType && (
+                            <span className={`type-badge type-${r.mailType.toLowerCase()}`}>{MAIL_TYPE_LABEL[r.mailType]}</span>
+                          )}
+                          <div className="mail-extracted-merchant">{r.merchant ?? '가맹점 미확인'}</div>
+                          {r.mailType === 'SCHEDULED' ? (
+                            // 예고 메일은 아직 결제가 없으므로 예정 금액·예정일로 보여준다
+                            <div>
+                              예정 {r.amount !== null ? formatAmount(r.amount, r.currency) : '금액 미확인'}
+                              {r.nextBillingOn && ` · ${r.nextBillingOn}`}
+                            </div>
+                          ) : (
+                            <>
+                              <div>
+                                {r.amount !== null ? formatAmount(r.amount, r.currency) : '금액 미확인'}
+                                {r.billedOn && ` · ${r.billedOn}`}
+                              </div>
+                              {r.nextBillingOn && <div className="muted">다음 결제 {r.nextBillingOn}</div>}
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
                     <td className="mail-date">{formatDate(r.receivedAt)}</td>
                   </tr>
                 );
@@ -186,6 +266,8 @@ export default function MailPage() {
           </table>
         )}
       </section>
+
+      <ExtractTester onError={handleError} />
     </div>
   );
 }

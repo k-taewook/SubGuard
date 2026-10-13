@@ -91,3 +91,27 @@ input {
   color: var(--danger);
   font-size: 14px;
 }
+
+.type-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.type-paid {
+  background: #e1f5ea;
+  color: #1e8a4c;
+}
+
+.type-scheduled {
+  background: #fdf0dc;
+  color: #a55d00;
+}
+
+.type-other {
+  background: var(--panel);
+  color: var(--muted);
+}

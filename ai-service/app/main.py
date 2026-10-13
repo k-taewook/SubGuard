@@ -1,9 +1,75 @@
 # NER/시계열/RAG 등 AI 파이프라인을 담당하는 FastAPI 서비스 진입점
-from fastapi import FastAPI
+import threading
+from contextlib import asynccontextmanager
+from datetime import date, datetime
 
-app = FastAPI(title="SubGuard AI Service")
+from fastapi import FastAPI
+from pydantic import BaseModel
+
+from app.extraction import ner
+from app.extraction.extractor import extract
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # 첫 추출 요청이 모델 로드를 기다리지 않도록 시작할 때 백그라운드에서 NER 모델을 불러둔다
+    threading.Thread(target=ner.available, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="SubGuard AI Service", lifespan=lifespan)
+
+
+class ExtractRequest(BaseModel):
+    sender: str | None = None
+    subject: str | None = None
+    body: str | None = None
+    receivedAt: datetime | None = None
+
+
+class EntityResponse(BaseModel):
+    text: str
+    label: str
+    start: int
+    end: int
+    source: str
+
+
+class ExtractResponse(BaseModel):
+    merchant: str | None
+    merchantSource: str | None
+    amount: float | None
+    currency: str | None
+    billedOn: date | None
+    billedOnSource: str | None
+    nextBillingOn: date | None
+    mailType: str
+    mailTypeEvidence: str | None
+    text: str
+    entities: list[EntityResponse]
+    nerAvailable: bool
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+# 메일 본문은 추출에만 쓰고 저장하거나 로그에 남기지 않는다
+@app.post("/extract")
+def extract_mail(request: ExtractRequest) -> ExtractResponse:
+    result = extract(request.sender, request.subject, request.body, request.receivedAt)
+    return ExtractResponse(
+        merchant=result.merchant,
+        merchantSource=result.merchantSource,
+        amount=float(result.amount) if result.amount is not None else None,
+        currency=result.currency,
+        billedOn=result.billedOn,
+        billedOnSource=result.billedOnSource,
+        nextBillingOn=result.nextBillingOn,
+        mailType=result.mailType,
+        mailTypeEvidence=result.mailTypeEvidence,
+        text=result.text,
+        entities=[EntityResponse(**vars(e)) for e in result.entities],
+        nerAvailable=result.nerAvailable,
+    )

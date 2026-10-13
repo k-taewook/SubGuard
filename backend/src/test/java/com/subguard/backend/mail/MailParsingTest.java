@@ -2,7 +2,10 @@ package com.subguard.backend.mail;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -34,7 +37,8 @@ class MailParsingTest {
                 "1758240000000",
                 new GmailService.Payload(List.of(
                         new GmailService.Header("From", "Netflix <info@account.netflix.com>"),
-                        new GmailService.Header("Subject", "[Netflix] 결제 영수증"))));
+                        new GmailService.Header("Subject", "[Netflix] 결제 영수증")), "text/plain",
+                        new GmailService.Body(encode("결제 금액 17,000원", StandardCharsets.UTF_8)), null));
 
         EmailReceiptService.CollectedMail mail = GmailService.toCollected(message);
 
@@ -43,6 +47,28 @@ class MailParsingTest {
         assertEquals("[Netflix] 결제 영수증", mail.subject());
         assertEquals("Netflix 멤버십 9,900원이 결제되었습니다 & 감사합니다", mail.snippet());
         assertEquals(Instant.ofEpochMilli(1758240000000L), mail.receivedAt());
+        assertEquals("결제 금액 17,000원", mail.body());
+    }
+
+    @Test
+    void prefersPlainTextPartAndHonorsEucKrCharset() {
+        Charset eucKr = Charset.forName("EUC-KR");
+        GmailService.Payload html = new GmailService.Payload(null, "text/html",
+                new GmailService.Body(encode("<p>HTML 본문</p>", StandardCharsets.UTF_8)), null);
+        GmailService.Payload plain = new GmailService.Payload(
+                List.of(new GmailService.Header("Content-Type", "text/plain; charset=\"euc-kr\"")), "text/plain",
+                new GmailService.Body(encode("넷플릭스 9,900원", eucKr)), null);
+        GmailService.Payload root = new GmailService.Payload(null, "multipart/alternative", null, List.of(html, plain));
+
+        assertEquals("넷플릭스 9,900원", GmailService.extractBody(root));
+        assertEquals("<p>HTML 본문</p>", GmailService.extractBody(
+                new GmailService.Payload(null, "multipart/alternative", null, List.of(html))));
+        assertNull(GmailService.extractBody(new GmailService.Payload(null, "text/plain",
+                new GmailService.Body("!!not-base64!!"), null)));
+    }
+
+    private static String encode(String text, Charset charset) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(charset));
     }
 
     @Test
@@ -55,5 +81,6 @@ class MailParsingTest {
         assertNull(mail.subject());
         assertNull(mail.snippet());
         assertNull(mail.receivedAt());
+        assertNull(mail.body());
     }
 }

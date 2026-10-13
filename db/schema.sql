@@ -55,6 +55,15 @@ CREATE TABLE IF NOT EXISTS email_receipts (
     subject VARCHAR(500),
     snippet VARCHAR(500),
     received_at TIMESTAMP NULL,
+    -- 메일 본문에서 추출한 값(본문 자체는 저장하지 않음). extracted_at이 NULL이면 아직 추출 전
+    merchant VARCHAR(255) NULL,
+    amount DECIMAL(12, 2) NULL,
+    currency VARCHAR(3) NULL,
+    billed_on DATE NULL,
+    next_billing_on DATE NULL,
+    -- PAID(결제 완료) / SCHEDULED(결제 예고: 가격 변경·결제 예정) / OTHER
+    mail_type VARCHAR(20) NULL,
+    extracted_at TIMESTAMP NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_email_receipts_user FOREIGN KEY (user_id) REFERENCES users (id),
     UNIQUE KEY uk_email_receipts_user_provider_external (user_id, provider, external_id)

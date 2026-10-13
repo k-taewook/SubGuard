@@ -13,7 +13,7 @@ const NAV_ITEMS = [
   { to: '/chatbot', label: 'AI 챗봇' },
 ];
 
-type Me = { email: string; name: string | null };
+type Me = { email: string; name: string | null; guest: boolean };
 
 export default function DashboardLayout() {
   const navigate = useNavigate();
@@ -63,7 +63,7 @@ export default function DashboardLayout() {
         </nav>
         <div className="sidebar-user">
           <div className="sidebar-user-name">{me.name ?? me.email}</div>
-          <div className="sidebar-user-email">{me.email}</div>
+          <div className="sidebar-user-email">{me.guest ? '시연용 게스트 계정' : me.email}</div>
           <button className="logout-button" onClick={logout}>
             로그아웃
           </button>

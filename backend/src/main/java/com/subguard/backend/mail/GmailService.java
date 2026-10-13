@@ -10,15 +10,22 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.HtmlUtils;
 
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class GmailService {
 
     private static final Logger log = LoggerFactory.getLogger(GmailService.class);
     private static final int MAX_RESULTS = 30;
+    private static final Pattern CHARSET = Pattern.compile("charset=\"?([\\w.:-]+)\"?", Pattern.CASE_INSENSITIVE);
 
     private final RestClient restClient = RestClient.create("https://gmail.googleapis.com/gmail/v1");
 
@@ -38,8 +45,9 @@ public class GmailService {
                 return mails;
             }
             for (MessageRef ref : list.messages()) {
+                // 정보 추출에 본문이 필요해 full 형식으로 받는다(본문은 저장하지 않음)
                 GmailMessage message = restClient.get()
-                        .uri("/users/me/messages/{id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject", ref.id())
+                        .uri("/users/me/messages/{id}?format=full", ref.id())
                         .headers(h -> h.setBearerAuth(accessToken))
                         .retrieve()
                         .body(GmailMessage.class);
@@ -73,7 +81,56 @@ public class GmailService {
         }
         Instant receivedAt = message.internalDate() == null ? null : Instant.ofEpochMilli(Long.parseLong(message.internalDate()));
         String snippet = message.snippet() == null ? null : HtmlUtils.htmlUnescape(message.snippet());
-        return new EmailReceiptService.CollectedMail(message.id(), sender, subject, snippet, receivedAt);
+        return new EmailReceiptService.CollectedMail(message.id(), sender, subject, snippet, receivedAt,
+                extractBody(message.payload()));
+    }
+
+    // 여러 파트로 나뉜 메일에서 text/plain을 먼저, 없으면 text/html을 찾는다
+    static String extractBody(Payload payload) {
+        String plain = findPart(payload, "text/plain");
+        return plain != null ? plain : findPart(payload, "text/html");
+    }
+
+    private static String findPart(Payload part, String mimeType) {
+        if (part == null) {
+            return null;
+        }
+        if (part.mimeType() != null && part.mimeType().toLowerCase(Locale.ROOT).startsWith(mimeType)
+                && part.body() != null && part.body().data() != null) {
+            try {
+                return new String(Base64.getUrlDecoder().decode(part.body().data()), charsetOf(part));
+            } catch (IllegalArgumentException e) {
+                return null;
+            }
+        }
+        if (part.parts() != null) {
+            for (Payload child : part.parts()) {
+                String found = findPart(child, mimeType);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    // 국내 메일은 EUC-KR로 오는 경우가 있어 파트의 Content-Type 헤더에서 문자셋을 읽는다
+    private static Charset charsetOf(Payload part) {
+        if (part.headers() != null) {
+            for (Header header : part.headers()) {
+                if ("Content-Type".equalsIgnoreCase(header.name()) && header.value() != null) {
+                    Matcher m = CHARSET.matcher(header.value());
+                    if (m.find()) {
+                        try {
+                            return Charset.forName(m.group(1));
+                        } catch (IllegalArgumentException e) {
+                            return StandardCharsets.UTF_8;
+                        }
+                    }
+                }
+            }
+        }
+        return StandardCharsets.UTF_8;
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -89,7 +146,11 @@ public class GmailService {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Payload(List<Header> headers) {
+    record Payload(List<Header> headers, String mimeType, Body body, List<Payload> parts) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record Body(String data) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

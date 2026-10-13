@@ -1,9 +1,11 @@
 package com.subguard.backend.config;
 
+import com.subguard.backend.controller.SpaController;
 import com.subguard.backend.service.UserService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.core.user.OAuth2User;
@@ -34,13 +36,19 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(csrf -> csrf.disable())
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/health").permitAll()
+                        .requestMatchers("/api/health", "/api/auth/guest").permitAll()
+                        // 배포 시 Spring이 함께 서빙하는 React 정적 파일과 화면 경로(로그인 여부는 화면에서 /api/auth/me로 확인)
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/favicon.svg", "/icons.svg",
+                                "/error").permitAll()
+                        .requestMatchers(HttpMethod.GET, SpaController.ROUTES).permitAll()
                         .anyRequest().authenticated())
                 // API 호출은 로그인 페이지로 302 리다이렉트 대신 401을 받아야 프론트가 처리할 수 있다
                 .exceptionHandling(ex -> ex.defaultAuthenticationEntryPointFor(
                         new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
                         PathPatternRequestMatcher.withDefaults().matcher("/api/**")))
                 .oauth2Login(oauth2 -> oauth2
+                        // Spring 기본 로그인 페이지 대신 React 로그인 화면(/login)을 쓴다
+                        .loginPage("/login")
                         .successHandler((request, response, authentication) -> {
                             userService.upsertFromGoogle((OAuth2User) authentication.getPrincipal());
                             response.sendRedirect(frontendUrl + "/");

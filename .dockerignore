@@ -1,0 +1,9 @@
+**/node_modules
+**/target
+**/dist
+**/.env
+.git
+.claude
+ai-service
+md_file
+backend/src/main/resources/static
