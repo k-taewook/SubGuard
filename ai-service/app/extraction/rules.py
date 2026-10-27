@@ -38,7 +38,11 @@ _DATE_NEXT = re.compile(
     re.IGNORECASE)
 
 # "2026년 10월 10일에 갱신 예정"처럼 날짜 뒤에 붙는 다음 결제 표시
-_DATE_NEXT_AFTER = re.compile(r"^\s*(에|부터)?\s*(자동\s?)?(갱신|결제|청구)\s?(예정|됩니다|될\s?예정)", re.IGNORECASE)
+# "2026. 10. 3.에 취소됩니다", "해지일: 2026-10-03"처럼 해지·종료 날짜
+_DATE_CANCEL_AFTER = re.compile(r"^\.?\s*(에|부터|자로)?\s*(취소|해지|종료|만료)", re.IGNORECASE)
+_DATE_CANCEL_BEFORE = re.compile(
+    r"(취소\s?일|해지\s?일|종료\s?일|만료\s?일|ends?\s?on|cancel+ed\s?on|expires?\s?on|access\s?until)", re.IGNORECASE)
+_DATE_NEXT_AFTER = re.compile(r"^\.?\s*(에|부터)?\s*(자동\s?)?(갱신|결제|청구)\s?(예정|됩니다|될\s?예정)", re.IGNORECASE)
 
 _CONTEXT = 30
 
@@ -113,7 +117,12 @@ def find_dates(text: str, reference: date) -> list[DateMatch]:
             g = m.groups()
             context = _before(text, m.start())
             after = text[m.end():m.end() + 15]
-            kind = "next" if _DATE_NEXT.search(context) or _DATE_NEXT_AFTER.search(after) else "paid"
+            if _DATE_CANCEL_AFTER.search(after) or _DATE_CANCEL_BEFORE.search(context[-15:]):
+                kind = "cancel"
+            elif _DATE_NEXT.search(context) or _DATE_NEXT_AFTER.search(after):
+                kind = "next"
+            else:
+                kind = "paid"
             if order == "ymd":
                 value = _make_date(int(g[0]), int(g[1]), int(g[2]))
             elif order == "mdy":
@@ -124,14 +133,14 @@ def find_dates(text: str, reference: date) -> list[DateMatch]:
                 value = _make_date(reference.year, int(g[0]), int(g[1]))
                 if value is not None:
                     # 다음 결제일이 기준일보다 앞서면 내년, 결제일이 기준일보다 한참 뒤면 작년으로 본다
-                    if kind == "next" and value < reference:
+                    if kind in ("next", "cancel") and value < reference:
                         value = _make_date(reference.year + 1, value.month, value.day)
                     elif kind == "paid" and value > reference + timedelta(days=1):
                         value = _make_date(reference.year - 1, value.month, value.day)
             if value is None:
                 continue
             score = 0.0
-            if kind == "next" or _DATE_PAID.search(context):
+            if kind in ("next", "cancel") or _DATE_PAID.search(context):
                 score += 3
             taken.append((m.start(), m.end()))
             found.append(DateMatch(value, kind, m.start(), m.end(), score))
@@ -164,14 +173,70 @@ _SCHEDULED_WEAK = re.compile(
     re.IGNORECASE)
 
 
-def classify(text: str, has_amount: bool) -> tuple[str, str | None]:
-    strong = _SCHEDULED_STRONG.search(text)
-    if strong:
-        return "SCHEDULED", strong.group(0)
+# 구독 해지·체험 종료 안내. "취소할 때까지 요금이 청구됩니다"처럼 해지 방법을 설명하는 문장은 잡지 않도록 '되었다/됩니다/완료'까지 본다.
+# 체험은 "종료되었습니다"(이미 끝남)만 해지로 보고, "종료됩니다"(곧 끝나고 결제 시작)는 아래 결제 예고로 둔다
+_CANCELLED = re.compile(
+    r"((구독|정기\s?결제|멤버십|요금제|이용권|자동\s?갱신)[^\n]{0,20}(취소|해지|종료)\s?(되었|됐|됩니다|될\s?예정|완료|처리)|"
+    r"(체험판|체험\s?기간|무료\s?체험|체험)[^\n]{0,10}(종료|만료)\s?(되었|됐|됨)|"
+    r"(free\s?)?trial\s?(has\s?)?(ended|expired)|"
+    # 갱신 실패·결제 실패: 구독이 이어지지 못한 상태로 본다(나중에 다시 결제되면 구독 목록에서 이용 중으로 돌아감)
+    r"(갱신|자동\s?결제|결제)(이|가|에)?\s?(되지\s?않았|안\s?되었|실패)|"
+    r"(did\s?n['’]?t|did\s?not|could\s?n['’]?t|could\s?not|unable\s?to|failed\s?to)\s?renew|"
+    r"(was|has)\s?not\s?(been\s?)?renewed|payment\s?(has\s?)?(failed|declined|was\s?declined)|card\s?(was\s?)?declined|"
+    r"해지\s?(가\s?)?완료|subscription\s?(has\s?been\s?|was\s?|is\s?)?(cancel+ed|ended|terminated)|"
+    r"cancel+ation\s?(confirmed|confirmation)|you('ve|\s?have)\s?cancel+ed)",
+    re.IGNORECASE)
+
+
+# 주문 취소·환불 완료 메일. 금액이 적혀 있어도 결제가 아니다("환불 받으려면" 같은 안내 문장은 제외)
+_REFUND = re.compile(
+    r"((환불|결제\s?취소|주문\s?취소|구매\s?취소)\s?(이|가)?\s?(완료|되었|됐|처리)|"
+    r"refund\s?(has\s?been\s?|was\s?)?(issued|processed|completed)|order\s?(has\s?been\s?|was\s?)?cancel+ed)",
+    re.IGNORECASE)
+
+
+# 광고·공지 신호. 가격이 적혀 있어도("$0.20 per million tokens", "월 9,900원으로 시작") 결제가 아니다
+_PROMO = re.compile(
+    r"((\d+\s?%|최대|특별|첫\s?달|첫\s?결제)\s?할인|할인\s?(이벤트|쿠폰|혜택|코드|가\s?적용)|쿠폰|이벤트|프로모션|특가|혜택\s?(을|를)?\s?(받|드리|누리)|지금\s?(바로\s?)?(가입|시작|구매|신청)|"
+    r"\d+\s?%\s?(할인|저렴|off|less|cheaper)|announcement|introducing|now\s(costs|available)|"
+    r"per\s(million|thousand|1k|1m)|per\s(input|output)?\s?tokens?|try\s(it|now|for\sfree)|"
+    r"learn\s?more|read\sthe|sale\b|discount|promo(tion)?\b|newsletter|limited\s?time|special\s?offer)",
+    re.IGNORECASE)
+
+
+_AD_TAG = re.compile(r"(\(광고\)|\[광고\]|\(AD\)|\[AD\])", re.IGNORECASE)
+
+
+def classify(subject: str, text: str, best_amount: AmountMatch | None) -> tuple[str, str | None]:
+    """메일 종류와 근거 문구. 금액만 있다고 결제로 보지 않고, 결제를 확인하는 말이 있어야 결제 완료로 본다."""
+    cancelled = _CANCELLED.search(text)
+    if cancelled:
+        return "CANCELLED", cancelled.group(0)
+    refund = _REFUND.search(text)
+    if refund:
+        return "OTHER", refund.group(0)
+    # 제목에 결제 신호가 있으면("[Netflix] 결제 영수증") 본문에 광고 문구가 섞여 있어도 영수증으로 본다
+    paid_in_subject = _PAID_SIGNALS.search(subject)
+    if paid_in_subject:
+        return "PAID", paid_in_subject.group(0)
+    # 제목의 (광고) 표시는 법으로 정해진 광고 메일 표시라 가장 확실한 광고 신호
+    ad_tag = _AD_TAG.search(subject)
+    if ad_tag:
+        return "OTHER", "광고·공지: " + ad_tag.group(0)
+    # "결제되었습니다·영수증" 같은 분명한 결제 확인과 가격 변경 안내는 광고 문구("할인 혜택")가 섞여 있어도 우선한다
     paid = _PAID_SIGNALS.search(text)
     if paid:
         return "PAID", paid.group(0)
+    strong = _SCHEDULED_STRONG.search(text)
+    if strong:
+        return "SCHEDULED", strong.group(0)
+    promo = _PROMO.search(text)
+    if promo:
+        return "OTHER", "광고·공지: " + promo.group(0)
     weak = _SCHEDULED_WEAK.search(text)
     if weak:
         return "SCHEDULED", weak.group(0)
-    return ("PAID", None) if has_amount else ("OTHER", None)
+    # 결제 신호가 없으면 "결제금액:", "합계", "Total"처럼 금액 바로 앞에 결제 표시가 있을 때만 결제로 본다
+    if best_amount is not None and best_amount.score >= 3:
+        return "PAID", text[max(0, best_amount.start - 12):best_amount.end].strip()
+    return "OTHER", None

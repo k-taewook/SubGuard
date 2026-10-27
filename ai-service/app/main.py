@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.extraction import ner
 from app.extraction.extractor import extract
+from app.normalize.normalizer import normalize
 
 
 @asynccontextmanager
@@ -73,3 +74,25 @@ def extract_mail(request: ExtractRequest) -> ExtractResponse:
         entities=[EntityResponse(**vars(e)) for e in result.entities],
         nerAvailable=result.nerAvailable,
     )
+
+
+class NormalizeRequest(BaseModel):
+    names: list[str]
+
+
+class NormalizedNameResponse(BaseModel):
+    raw: str
+    normalized: str
+    category: str | None
+    subscription: bool
+    method: str
+
+
+class NormalizeResponse(BaseModel):
+    results: list[NormalizedNameResponse]
+
+
+# 가맹점명 목록을 받아 같은 서비스끼리 같은 대표 이름으로 묶는다(입력 순서 그대로 반환)
+@app.post("/normalize")
+def normalize_names(request: NormalizeRequest) -> NormalizeResponse:
+    return NormalizeResponse(results=[NormalizedNameResponse(**vars(r)) for r in normalize(request.names)])

@@ -9,7 +9,9 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.UriBuilder;
 
+import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -24,7 +26,8 @@ import java.util.regex.Pattern;
 public class GmailService {
 
     private static final Logger log = LoggerFactory.getLogger(GmailService.class);
-    private static final int MAX_RESULTS = 30;
+    // 갱신·해지·체험 종료 안내까지 넓게 가져오므로 30건에서 늘렸다(관련 없는 메일은 분류 후 저장하지 않음)
+    private static final int MAX_RESULTS = 200;
     private static final Pattern CHARSET = Pattern.compile("charset=\"?([\\w.:-]+)\"?", Pattern.CASE_INSENSITIVE);
 
     private final RestClient restClient = RestClient.create("https://gmail.googleapis.com/gmail/v1");
@@ -32,10 +35,7 @@ public class GmailService {
     public List<EmailReceiptService.CollectedMail> fetchReceipts(String accessToken) {
         try {
             MessageList list = restClient.get()
-                    .uri(b -> b.path("/users/me/messages")
-                            .queryParam("q", ReceiptKeywords.gmailQuery())
-                            .queryParam("maxResults", MAX_RESULTS)
-                            .build())
+                    .uri(GmailService::messagesUri)
                     .headers(h -> h.setBearerAuth(accessToken))
                     .retrieve()
                     .body(MessageList.class);
@@ -65,6 +65,14 @@ public class GmailService {
         } catch (RestClientException e) {
             throw new MailSyncException(HttpStatus.BAD_GATEWAY, "Gmail 서버와 통신 중 오류가 발생했습니다.", e);
         }
+    }
+
+    // 검색어의 {A B}(OR) 중괄호를 URI 템플릿 변수로 해석하지 않도록 검색어는 변수 값으로 넘겨 그대로 인코딩되게 한다
+    static URI messagesUri(UriBuilder builder) {
+        return builder.path("/users/me/messages")
+                .queryParam("q", "{q}")
+                .queryParam("maxResults", MAX_RESULTS)
+                .build(ReceiptKeywords.gmailQuery());
     }
 
     static EmailReceiptService.CollectedMail toCollected(GmailMessage message) {

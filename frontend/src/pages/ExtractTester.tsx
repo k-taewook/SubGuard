@@ -14,7 +14,7 @@ type ExtractResult = {
   billedOn: string | null;
   billedOnSource: string | null;
   nextBillingOn: string | null;
-  mailType: 'PAID' | 'SCHEDULED' | 'OTHER';
+  mailType: 'PAID' | 'SCHEDULED' | 'CANCELLED' | 'OTHER';
   mailTypeEvidence: string | null;
   text: string;
   entities: Entity[];
@@ -51,10 +51,11 @@ const SAMPLES: Sample[] = [
   },
 ];
 
-const MAIL_TYPE_LABEL = { PAID: '결제 완료', SCHEDULED: '결제 예고', OTHER: '기타' } as const;
+const MAIL_TYPE_LABEL = { PAID: '결제 완료', SCHEDULED: '결제 예고', CANCELLED: '해지', OTHER: '기타' } as const;
 
 const SOURCE_LABEL: Record<string, string> = {
   subject: '제목 괄호',
+  service: '제목의 서비스명',
   sender: '발신자 이름',
   ner: 'NER 모델',
   body: '본문 상품명',
@@ -179,7 +180,7 @@ export default function ExtractTester({ onError }: { onError: (e: unknown) => st
               {result.billedOnSource && <div className="extract-field-source">근거: {SOURCE_LABEL[result.billedOnSource]}</div>}
             </div>
             <div>
-              <div className="extract-field-label">{result.mailType === 'SCHEDULED' ? '예정일' : '다음 결제일'}</div>
+              <div className="extract-field-label">{result.mailType === 'SCHEDULED' ? '예정일' : result.mailType === 'CANCELLED' ? '해지일' : '다음 결제일'}</div>
               <div className="extract-field-value">{result.nextBillingOn ?? '—'}</div>
             </div>
           </div>

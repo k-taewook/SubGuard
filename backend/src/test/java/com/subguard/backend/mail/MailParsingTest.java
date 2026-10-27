@@ -24,9 +24,35 @@ class MailParsingTest {
     @Test
     void gmailQueryRestrictsToSubjectAndRecentYear() {
         String query = ReceiptKeywords.gmailQuery();
-        assertTrue(query.startsWith("subject:("));
+        assertTrue(query.startsWith("{subject:("));
         assertTrue(query.contains("영수증 OR 결제"));
-        assertTrue(query.endsWith("newer_than:1y"));
+        assertTrue(query.contains("체험 OR 종료 OR 해지"));
+        assertTrue(query.contains("renew OR renewal"));
+        assertTrue(query.contains("\"이용 기간\" OR"));
+        assertTrue(query.contains("\"auto-renew\""));
+        assertTrue(query.contains("from:(googleone-noreply@google.com OR"));
+        assertTrue(query.endsWith(")} newer_than:1y"));
+    }
+
+    @Test
+    void gmailListUriKeepsBracesOfQueryAsEncodedText() {
+        java.net.URI uri = GmailService.messagesUri(
+                new org.springframework.web.util.DefaultUriBuilderFactory("https://gmail.googleapis.com/gmail/v1").builder());
+        assertTrue(uri.getRawQuery().startsWith("q=%7Bsubject"));
+        assertTrue(uri.getQuery().startsWith("q=" + ReceiptKeywords.gmailQuery()));
+        assertTrue(uri.getQuery().endsWith("&maxResults=200"));
+    }
+
+    @Test
+    void sendersAreMatchedByExactAddressOrDomain() throws Exception {
+        assertTrue(ReceiptKeywords.matchesSender(new jakarta.mail.Address[]{
+                new jakarta.mail.internet.InternetAddress("Google One <GoogleOne-NoReply@google.com>")}));
+        assertFalse(ReceiptKeywords.matchesSender(new jakarta.mail.Address[]{
+                new jakarta.mail.internet.InternetAddress("Google <no-reply@accounts.google.com>")}));
+        assertFalse(ReceiptKeywords.matchesSender(null));
+        assertTrue(ReceiptKeywords.matches("Google AI Pro 체험판이 종료되었습니다"));
+        assertTrue(ReceiptKeywords.matches("ChatGPT Plus 플랜이 갱신되지 않았습니다"));
+        assertTrue(ReceiptKeywords.matches("Your ChatGPT Plus plan didn't renew"));
     }
 
     @Test

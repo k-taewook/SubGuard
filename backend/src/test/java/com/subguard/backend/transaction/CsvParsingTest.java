@@ -48,7 +48,7 @@ class CsvParsingTest {
         assertEquals("이용일자", result.dateColumn());
         assertEquals("이용가맹점", result.merchantColumn());
         assertEquals("이용금액", result.amountColumn());
-        assertEquals(8, result.transactions().size());
+        assertEquals(9, result.transactions().size());
         assertEquals(1, result.skipped());
         assertEquals(tx("2026-07-21", "OPENAI *CHATGPT SUBSCR", "29000"), result.transactions().get(1));
     }

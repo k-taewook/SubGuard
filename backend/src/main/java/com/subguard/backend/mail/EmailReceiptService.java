@@ -34,7 +34,8 @@ public class EmailReceiptService {
                                 String body) {
     }
 
-    public record SaveResult(int saved, int extracted, boolean aiAvailable) {
+    // ignored: 구독과 관련 없다고 분류돼(기타) 저장하지 않은 새 메일 수
+    public record SaveResult(int saved, int extracted, int ignored, boolean aiAvailable) {
     }
 
     // 처음 보는 메일은 저장하면서 추출하고, 이미 저장된 메일은 추출 결과가 비어 있을 때만 그 칸을 채운다.
@@ -42,6 +43,7 @@ public class EmailReceiptService {
     public SaveResult saveNew(User user, EmailReceipt.Provider provider, List<CollectedMail> mails) {
         int saved = 0;
         int extracted = 0;
+        int ignored = 0;
         boolean aiAvailable = true;
         for (CollectedMail mail : mails) {
             Optional<EmailReceipt> existing =
@@ -54,8 +56,14 @@ public class EmailReceiptService {
             boolean changed = existing.isEmpty();
             if (aiAvailable) {
                 try {
-                    applyExtraction(receipt, aiServiceClient.extract(new AiServiceClient.ExtractRequest(
-                            mail.sender(), mail.subject(), mail.body(), mail.receivedAt())));
+                    AiServiceClient.ExtractResult result = aiServiceClient.extract(new AiServiceClient.ExtractRequest(
+                            mail.sender(), mail.subject(), mail.body(), mail.receivedAt()));
+                    // 넓게 가져온 메일 중 구독과 관련 없는 새 메일(기타)은 저장하지 않는다. 이미 저장된 메일은 그대로 둔다
+                    if (existing.isEmpty() && "OTHER".equals(result.mailType())) {
+                        ignored++;
+                        continue;
+                    }
+                    applyExtraction(receipt, result);
                     extracted++;
                     changed = true;
                 } catch (AiServiceUnavailableException e) {
@@ -71,7 +79,7 @@ public class EmailReceiptService {
                 saved++;
             }
         }
-        return new SaveResult(saved, extracted, aiAvailable);
+        return new SaveResult(saved, extracted, ignored, aiAvailable);
     }
 
     private static EmailReceipt newReceipt(User user, EmailReceipt.Provider provider, CollectedMail mail) {

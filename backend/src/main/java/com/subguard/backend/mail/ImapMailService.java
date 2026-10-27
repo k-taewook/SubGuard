@@ -86,7 +86,7 @@ public class ImapMailService {
         long uidValidity = uidFolder.getUIDValidity();
         for (Message message : messages) {
             String subject = message.getSubject();
-            if (!ReceiptKeywords.matches(subject)) {
+            if (!ReceiptKeywords.matches(subject) && !ReceiptKeywords.matchesSender(message.getFrom())) {
                 continue;
             }
             String externalId = server.idPrefix + uidValidity + ":" + uidFolder.getUID(message);

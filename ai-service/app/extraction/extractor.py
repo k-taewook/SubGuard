@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from . import ner, rules
 from .text import to_plain
+from ..normalize.normalizer import match_dictionary, to_key
 
 # Windows에는 시간대 DB가 없어 ZoneInfo 대신 고정 오프셋을 쓴다
 _KST = timezone(timedelta(hours=9))
@@ -42,6 +43,9 @@ _NAME_SUFFIX = re.compile(
     r"(\s*\([^)]*\)|\s+(구독|멤버십|이용권|subscription|membership))+\s*$", re.IGNORECASE)
 _HAS_LETTER = re.compile(r"[A-Za-z가-힣]")
 _NER_MERCHANT_LABELS = {"OG", "AF"}
+# 상위 서비스 이름으로 잡혔지만 본문에 더 구체적인 요금제가 적혀 있으면 그쪽으로 바꾼다
+# ("Google One 정기 구독(Google AI Pro (5 TB))" → Google AI Pro)
+_REFINEMENTS = {"Google One": {"Google AI Pro (Gemini)"}}
 _NER_NOISE = re.compile(r"^(결제|영수증|고객|회원|서비스|멤버십|구독|주문|카드|은행)$")
 
 
@@ -63,7 +67,8 @@ class Extraction:
     billedOn: date | None = None
     billedOnSource: str | None = None
     nextBillingOn: date | None = None
-    mailType: str = "OTHER"  # PAID(결제 완료) / SCHEDULED(결제 예고) / OTHER
+    # PAID(결제 완료) / SCHEDULED(결제 예고) / CANCELLED(구독 해지) / OTHER. 해지 메일은 nextBillingOn에 해지일을 담는다
+    mailType: str = "OTHER"
     mailTypeEvidence: str | None = None
     text: str = ""
     entities: list[Entity] = field(default_factory=list)
@@ -135,6 +140,10 @@ def _merchant_candidates(sender: str | None, subject: str, body_text: str, ner_e
     if name and not _GENERIC_SENDER.match(name):
         candidates.append((1.0 if processor else 3.0, name, "sender"))
     if processor or not name or _GENERIC_SENDER.match(name):
+        # 결제대행 메일 제목에 알려진 서비스명이 있으면 그것을 쓴다("Google One 정기 결제가 취소됩니다" → Google One)
+        service = match_dictionary(to_key(subject))
+        if service:
+            candidates.append((3.6, service.name, "service"))
         # 결제대행·알림 계정이 보낸 메일은 본문의 상품 줄이 실제 서비스명인 경우가 많다
         item = _item_above_amount(text, amount_start) if amount_start is not None else None
         if item:
@@ -196,13 +205,27 @@ def extract(sender: str | None, subject: str | None, body: str | None,
         # 점수가 같으면 먼저 넣은 후보(제목 괄호 → 발신자 → NER 순)를 쓴다
         best = max(enumerate(candidates), key=lambda ic: (ic[1][0], -ic[0]))[1]
         result.merchant, result.merchantSource = best[1][:255], best[2]
+        # 제목에 구독 상품명이 있고 고른 이름과 다른 서비스면 제목을 따른다. 메일이 무엇에 관한 것인지는 제목이 가장 정확하다
+        # (배달의민족 → 배민클럽, 쿠팡 → 쿠팡 와우, Google One → Google AI Pro). 본문은 광고·혜택 안내가 섞여 있어 보지 않는다
+        chosen = match_dictionary(to_key(result.merchant))
+        product = match_dictionary(to_key(subject), subscription_only=True)
+        if product and (chosen is None or chosen.name != product.name):
+            result.merchant, result.merchantSource = product.name, "service"
+        detail = match_dictionary(to_key(body_text[:600]), subscription_only=True)
+        if detail and detail.name in _REFINEMENTS.get(result.merchant, set()):
+            result.merchant, result.merchantSource = detail.name, "service"
 
     if amount:
         result.amount, result.currency = amount.value, amount.currency
 
-    result.mailType, result.mailTypeEvidence = rules.classify(text, amount is not None)
+    result.mailType, result.mailTypeEvidence = rules.classify(subject, text, amount)
     paid = rules.best_date(dates, "paid")
     next_billing = rules.best_date(dates, "next")
+    if result.mailType == "CANCELLED":
+        # 해지 메일은 결제가 아니므로 결제일을 비우고, 해지(종료)일을 nextBillingOn에 담는다
+        cancel = rules.best_date(dates, "cancel") or next_billing
+        result.nextBillingOn = cancel.value if cancel else None
+        return result
     if result.mailType == "SCHEDULED":
         # 예고 메일은 아직 결제가 없으므로 결제일을 비우고, 메일 속 날짜를 예정일로 쓴다(금액은 예정 금액)
         scheduled = next_billing or paid

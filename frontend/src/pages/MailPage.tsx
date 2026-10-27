@@ -6,9 +6,14 @@ import ExtractTester from './ExtractTester';
 import './MailPage.css';
 
 type Provider = 'GMAIL' | 'NAVER';
-type MailType = 'PAID' | 'SCHEDULED' | 'OTHER';
+type MailType = 'PAID' | 'SCHEDULED' | 'CANCELLED' | 'OTHER';
 
-const MAIL_TYPE_LABEL: Record<MailType, string> = { PAID: '결제 완료', SCHEDULED: '결제 예고', OTHER: '기타' };
+const MAIL_TYPE_LABEL: Record<MailType, string> = {
+  PAID: '결제 완료',
+  SCHEDULED: '결제 예고',
+  CANCELLED: '해지',
+  OTHER: '기타',
+};
 
 type Receipt = {
   id: number;
@@ -25,7 +30,14 @@ type Receipt = {
   mailType: MailType | null;
 };
 
-type SyncResponse = { provider: Provider; fetched: number; saved: number; extracted: number; aiAvailable: boolean };
+type SyncResponse = {
+  provider: Provider;
+  fetched: number;
+  saved: number;
+  extracted: number;
+  ignored: number;
+  aiAvailable: boolean;
+};
 
 type Status = { kind: 'idle' } | { kind: 'loading' } | { kind: 'done'; text: string } | { kind: 'error'; text: string };
 
@@ -44,8 +56,9 @@ function splitSender(sender: string | null): { name: string; address: string | n
 }
 
 function syncMessage(res: SyncResponse) {
-  const text = `영수증 메일 ${res.fetched}건 확인, 새로 ${res.saved}건 저장, ${res.extracted}건 정보 추출했습니다.`;
-  return res.aiAvailable ? text : `${text} AI 서비스(8000번)가 꺼져 있어 정보 추출은 건너뛰었습니다.`;
+  const text = `메일 ${res.fetched}건 확인, 새로 ${res.saved}건 저장, ${res.extracted}건 정보 추출했습니다.`;
+  const ignored = res.ignored > 0 ? ` 구독과 관련 없는 메일 ${res.ignored}건은 저장하지 않았습니다.` : '';
+  return res.aiAvailable ? text + ignored : `${text} AI 서비스(8000번)가 꺼져 있어 정보 추출은 건너뛰었습니다.`;
 }
 
 function formatAmount(amount: number, currency: string | null) {
@@ -238,7 +251,10 @@ export default function MailPage() {
                             <span className={`type-badge type-${r.mailType.toLowerCase()}`}>{MAIL_TYPE_LABEL[r.mailType]}</span>
                           )}
                           <div className="mail-extracted-merchant">{r.merchant ?? '가맹점 미확인'}</div>
-                          {r.mailType === 'SCHEDULED' ? (
+                          {r.mailType === 'CANCELLED' ? (
+                            // 해지 메일은 nextBillingOn에 해지일이 들어 있다
+                            <div>{r.nextBillingOn ? `해지일 ${r.nextBillingOn}` : '해지일 미확인'}</div>
+                          ) : r.mailType === 'SCHEDULED' ? (
                             // 예고 메일은 아직 결제가 없으므로 예정 금액·예정일로 보여준다
                             <div>
                               예정 {r.amount !== null ? formatAmount(r.amount, r.currency) : '금액 미확인'}

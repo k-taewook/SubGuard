@@ -80,7 +80,8 @@ def test_english_chatgpt_receipt(rules_only):
 
 def test_coupang_receipt_and_entity_positions(rules_only):
     r = extract(**COUPANG, received_at=RECEIVED)
-    assert r.merchant == "쿠팡"
+    # 발신자는 "쿠팡"(일반 쇼핑)이지만 제목에 구독 상품 "쿠팡 와우"가 있으므로 그쪽을 쓴다
+    assert (r.merchant, r.merchantSource) == ("쿠팡 와우", "service")
     assert r.amount == Decimal("7890")
     assert r.billedOn == date(2026, 9, 10)
     assert r.nextBillingOn == date(2026, 10, 10)
@@ -153,7 +154,8 @@ def test_price_change_notice_is_scheduled_not_paid(rules_only):
     assert r.billedOn is None and r.billedOnSource is None
     assert r.nextBillingOn == date(2026, 10, 2)
     assert r.amount == Decimal("29000")
-    assert r.merchant == "Google One"
+    # 본문에 "Google One 정기 구독(Google AI Pro)"이 있으므로 더 구체적인 요금제 이름으로 잡힌다
+    assert r.merchant == "Google AI Pro (Gemini)"
 
 
 def test_receipt_mentioning_next_payment_stays_paid(rules_only):
@@ -172,6 +174,127 @@ def test_english_upcoming_charge_without_receipt_words_is_scheduled(rules_only):
 def test_mail_without_amount_or_signal_is_other(rules_only):
     r = extract("Netflix <info@netflix.com>", "Netflix 구독을 시작해 주셔서 감사합니다", "이제 시청을 시작하세요.", RECEIVED)
     assert r.mailType == "OTHER"
+
+
+GOOGLE_ONE_CANCEL = dict(
+    sender="Google Play <googleplay-noreply@google.com>",
+    subject="Google One 정기 결제가 취소됩니다",
+    body="Google Play Google Digital Inc.에서 Google Play를 통해 제공하는 Google One 구독이 2026. 10. 3.에 취소됩니다. "
+         "주문 번호: SOP.0000-0000-0000-00000 주문 날짜: 2025. 10. 3. 오전 1시 52분 34초 GMT+9 Google Play 주문 내역을 확인하세요.",
+)
+
+
+def test_cancellation_mail_is_cancelled_with_end_date_and_service_from_subject(rules_only):
+    r = extract(**GOOGLE_ONE_CANCEL, received_at=datetime(2026, 9, 23, 14, 6))
+    assert r.mailType == "CANCELLED"
+    assert (r.merchant, r.merchantSource) == ("Google One", "service")
+    assert r.billedOn is None
+    assert r.nextBillingOn == date(2026, 10, 3)  # 해지일
+
+
+def test_google_one_mail_about_ai_pro_plan_is_named_ai_pro(rules_only):
+    # 제목은 Google One이지만 본문에 Google AI Pro 요금제가 적힌 실제 메일 형식 → 체험 종료 메일과 같은 서비스로 묶이도록
+    r = extract(GOOGLE_ONE_CANCEL["sender"], GOOGLE_ONE_CANCEL["subject"],
+                "Google One 정기 구독(Google AI Pro (5 TB))이 2026. 10. 3.에 취소됩니다.", RECEIVED)
+    assert r.merchant == "Google AI Pro (Gemini)"
+    assert r.mailType == "CANCELLED"
+
+
+def test_english_cancellation_uses_end_date(rules_only):
+    r = extract("Spotify <no-reply@spotify.com>", "Your Premium subscription",
+                "Your subscription has been cancelled. Premium ends on Nov 2, 2026.", RECEIVED)
+    assert r.mailType == "CANCELLED"
+    assert r.nextBillingOn == date(2026, 11, 2)
+
+
+def test_how_to_cancel_sentence_in_receipt_is_not_cancellation(rules_only):
+    # Apple 영수증의 "취소할 때까지 요금이 청구됩니다"는 해지 안내가 아니다
+    r = extract("Apple <no_reply@email.apple.com>", "Apple에서 발행한 영수증입니다.", APPLE_ICLOUD, RECEIVED)
+    assert r.mailType == "PAID"
+
+
+def test_subscription_product_in_subject_beats_company_name_and_receipt_without_amount_is_paid(rules_only):
+    r = extract("배달의민족 <no-reply@baemin.com>", "[배달의민족] 배민클럽 이용료 결제 안내",
+                "매달 배민클럽 이용료가 결제되었습니다. 혜택을 확인해 보세요.", datetime(2026, 9, 12, 9, 0))
+    assert (r.merchant, r.merchantSource) == ("배민클럽", "service")
+    assert r.mailType == "PAID"
+    assert r.amount is None
+    assert (r.billedOn, r.billedOnSource) == (date(2026, 9, 12), "received")
+
+
+def test_trial_ended_mail_is_cancelled_and_named_by_subject_product(rules_only):
+    r = extract("Google One <googleone-noreply@google.com>", "Google AI Pro 체험판이 종료되었습니다",
+                "Google AI Pro 체험판이 종료되었습니다. Pro의 Gemini, 기타 차세대 Google AI 기능, 5TB의 공유 가능한 스토리지를 "
+                "사용하실 수 없습니다. Google AI Pro 요금제를 갱신하면 구독을 빠르게 복원할 수 있습니다.", RECEIVED)
+    assert r.mailType == "CANCELLED"
+    assert (r.merchant, r.merchantSource) == ("Google AI Pro (Gemini)", "service")
+    assert r.billedOn is None
+
+
+def test_trial_ending_soon_is_still_scheduled(rules_only):
+    r = extract("Netflix <info@account.netflix.com>", "무료 체험 종료 안내",
+                "무료 체험이 2026년 10월 3일에 종료됩니다. 이후 매달 17,000원이 결제됩니다.", RECEIVED)
+    assert r.mailType == "SCHEDULED"
+
+
+def test_refund_or_order_cancel_with_amount_is_not_a_payment(rules_only):
+    r = extract("무신사 <no-reply@musinsa.com>", "주문 취소 안내", "주문 취소가 완료되었습니다. 환불 금액 89,000원", RECEIVED)
+    assert r.mailType == "OTHER"
+
+
+@pytest.mark.parametrize("subject, body", [
+    ("ChatGPT Plus 플랜이 갱신되지 않았습니다", "결제 수단 문제로 ChatGPT Plus 플랜이 갱신되지 않았습니다."),
+    ("Your ChatGPT Plus plan didn’t renew", "We couldn't renew your ChatGPT Plus subscription. Update your payment method."),
+    ("Payment failed", "Your payment for ChatGPT Plus has failed."),
+    ("결제 실패 안내", "ChatGPT Plus 결제에 실패했습니다."),
+])
+def test_renewal_failure_is_treated_as_subscription_end(rules_only, subject, body):
+    r = extract("OpenAI <noreply@tm.openai.com>", subject, body, RECEIVED)
+    assert r.mailType == "CANCELLED"
+    assert r.billedOn is None
+
+
+OPENAI_ANNOUNCEMENT = dict(
+    sender="OpenAI <noreply@email.openai.com>",
+    subject="GPT-5.6 is now more affordable and faster",
+    body="Today, we're making GPT-5.6 more affordable and faster. GPT-5.6 Luna now costs 80% less.\n"
+         "Read the announcement\nLuna now costs $0.20 per million input tokens and $1.20 per million output tokens.\n"
+         "Try GPT-5.6 Luna\nView updated API pricing\nThank you for building with OpenAI",
+)
+
+
+def test_price_announcement_with_token_prices_is_not_a_payment(rules_only):
+    r = extract(**OPENAI_ANNOUNCEMENT, received_at=RECEIVED)
+    assert r.mailType == "OTHER"
+    assert r.mailTypeEvidence.startswith("광고·공지")
+
+
+def test_korean_ad_with_monthly_price_is_not_a_payment(rules_only):
+    r = extract("넷플릭스 <info@mailer.netflix.com>", "(광고) 지금 가입하면 첫 달 50% 할인",
+                "월 9,900원으로 넷플릭스를 시작하세요. 이벤트 기간: 2026.10.01 ~ 2026.10.31", RECEIVED)
+    assert r.mailType == "OTHER"
+
+
+def test_amount_without_payment_words_needs_payment_label(rules_only):
+    # 결제를 확인하는 말은 없지만 "결제금액:" 표시가 붙은 금액 → 결제
+    r = extract("웨이브 <help@wavve.com>", "10월 이용 내역", "이용권: 베이직\n결제금액: 7,900원", RECEIVED)
+    assert r.mailType == "PAID"
+    # 가격만 적힌 안내 → 기타
+    r = extract("웨이브 <help@wavve.com>", "요금제 안내", "베이직 요금제는 월 7,900원입니다.", RECEIVED)
+    assert r.mailType == "OTHER"
+
+
+def test_receipt_with_discount_line_stays_paid(rules_only):
+    # 영수증의 "할인 금액" 줄이나 혜택 안내가 있어도, 본문에 결제 확인이 있으면 결제
+    r = extract("쿠팡 <no-reply@coupang.com>", "쿠팡 와우 멤버십 정기결제 안내",
+                "월회비가 정기결제되었습니다.\n결제금액: 7,890원\n할인 금액: 0원\n와우 회원 할인 혜택을 누리세요.", RECEIVED)
+    assert r.mailType == "PAID"
+
+
+def test_receipt_subject_wins_over_promo_footer(rules_only):
+    r = extract("Netflix <info@account.netflix.com>", "[Netflix] 결제 영수증",
+                "결제 금액 17,000원\n친구에게 추천하고 할인 혜택을 받으세요.", RECEIVED)
+    assert r.mailType == "PAID"
 
 
 def test_extract_endpoint(rules_only):

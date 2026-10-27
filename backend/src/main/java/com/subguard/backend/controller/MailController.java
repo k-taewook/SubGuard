@@ -56,10 +56,11 @@ public class MailController {
         }
     }
 
-    public record SyncResponse(EmailReceipt.Provider provider, int fetched, int saved, int extracted,
+    public record SyncResponse(EmailReceipt.Provider provider, int fetched, int saved, int extracted, int ignored,
                                boolean aiAvailable) {
         static SyncResponse of(EmailReceipt.Provider provider, int fetched, EmailReceiptService.SaveResult result) {
-            return new SyncResponse(provider, fetched, result.saved(), result.extracted(), result.aiAvailable());
+            return new SyncResponse(provider, fetched, result.saved(), result.extracted(), result.ignored(),
+                    result.aiAvailable());
         }
     }
 

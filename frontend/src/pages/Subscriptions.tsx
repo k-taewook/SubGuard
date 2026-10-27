@@ -1,8 +1,374 @@
+// 메일·CSV에서 찾은 구독 후보(정규화된 서비스명·금액·다음 결제일·감지 신뢰도)와 가맹점명 정규화 전/후를 보여주는 화면
+import { Fragment, useCallback, useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ApiError, apiGet, apiPut } from '../api/client';
+import './Subscriptions.css';
+
+type Source = 'EMAIL' | 'CSV';
+
+type Status = 'ACTIVE' | 'CANCELLING' | 'CANCELLED';
+
+type Candidate = {
+  name: string;
+  category: string | null;
+  status: Status;
+  cancelledOn: string | null;
+  amount: number | null;
+  amountEdited: boolean;
+  currency: string | null;
+  lastPaidOn: string | null;
+  nextBillingOn: string | null;
+  nextBillingEstimated: boolean;
+  scheduledAmount: number | null;
+  scheduledOn: string | null;
+  confidence: number;
+  reasons: string[];
+  sources: Source[];
+  paymentCount: number;
+  rawNames: string[];
+};
+
+type NormalizationRow = {
+  raw: string;
+  normalized: string;
+  category: string | null;
+  method: 'dictionary' | 'similarity' | 'cleaned' | 'payment';
+  count: number;
+  sources: Source[];
+};
+
+type Result = { candidates: Candidate[]; hidden: Candidate[]; normalization: NormalizationRow[] };
+
+// 신뢰도가 낮거나 해지된 후보만 목록에서 지울 수 있다
+const DELETABLE_CONFIDENCE = 60;
+
+const SOURCE_LABEL: Record<Source, string> = { EMAIL: '메일', CSV: 'CSV' };
+const METHOD_LABEL: Record<NormalizationRow['method'], string> = {
+  dictionary: '사전',
+  similarity: '유사도',
+  cleaned: '잡음 제거',
+  payment: '같은 결제',
+};
+
+function money(amount: number | null, currency: string | null) {
+  if (amount === null) return '—';
+  return currency === 'USD' ? `$${amount.toFixed(2)}` : `${amount.toLocaleString('ko-KR')}원`;
+}
+
+function dayOfMonth(date: string) {
+  return `매월 ${Number(date.slice(8, 10))}일`;
+}
+
 export default function Subscriptions() {
+  const navigate = useNavigate();
+  const [result, setResult] = useState<Result | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [showHidden, setShowHidden] = useState(false);
+
+  const load = useCallback(() => {
+    apiGet<Result>('/api/subscriptions/candidates')
+      .then((data) => {
+        setResult(data);
+        setError(null);
+      })
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 401) navigate('/login', { replace: true });
+        setError(e instanceof Error ? e.message : '불러오지 못했습니다.');
+      });
+  }, [navigate]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const startEdit = (c: Candidate) => {
+    setEditing(c.name);
+    setDraft(c.amount === null ? '' : String(c.amount));
+    setSaveError(null);
+  };
+
+  // 금액을 비우고 저장하면 직접 입력한 값을 지우고 메일·CSV에서 찾은 금액으로 돌아간다
+  const saveAmount = async (event: FormEvent, name: string) => {
+    event.preventDefault();
+    const text = draft.replace(/[,\s원]/g, '');
+    const amount = text === '' ? null : Number(text);
+    if (amount !== null && (!Number.isFinite(amount) || amount < 0)) {
+      setSaveError('0 이상의 숫자를 입력하세요.');
+      return;
+    }
+    try {
+      await apiPut('/api/subscriptions/amount', { name, amount });
+      setEditing(null);
+      load();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) navigate('/login', { replace: true });
+      setSaveError(e instanceof Error ? e.message : '저장하지 못했습니다.');
+    }
+  };
+
+  // 삭제는 목록에서 숨기기만 한다(메일·거래 데이터는 그대로). 숨긴 뒤 새 결제가 들어오면 다시 나타난다
+  const setHidden = async (name: string, hidden: boolean) => {
+    if (hidden && !window.confirm(`'${name}'을(를) 구독 목록에서 삭제할까요?\n새 결제가 들어오면 다시 나타나고, 아래 '숨긴 항목'에서 복원할 수 있습니다.`)) {
+      return;
+    }
+    try {
+      await apiPut('/api/subscriptions/hidden', { name, hidden });
+      load();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) navigate('/login', { replace: true });
+      setError(e instanceof Error ? e.message : '처리하지 못했습니다.');
+    }
+  };
+
+  const candidates = result?.candidates ?? [];
+  // 해지했거나 해지 예정인 구독은 합계에서 뺀다
+  const active = candidates.filter((c) => c.status === 'ACTIVE');
+  const ended = candidates.length - active.length;
+  const krwTotal = active.filter((c) => c.currency === 'KRW' && c.amount !== null).reduce((s, c) => s + (c.amount ?? 0), 0);
+  const usdTotal = active.filter((c) => c.currency === 'USD' && c.amount !== null).reduce((s, c) => s + (c.amount ?? 0), 0);
+  const merged = (result?.normalization ?? []).filter((r) => r.raw !== r.normalized);
+  // 이름이 바뀐 것부터 보여준다(발표 때 정규화 전/후 비교가 바로 보이도록)
+  const rows = [...(result?.normalization ?? [])].sort(
+    (a, b) => Number(a.raw === a.normalized) - Number(b.raw === b.normalized),
+  );
+
   return (
     <div>
       <div className="page-title">구독 목록</div>
-      <div className="card muted">자동 감지된 구독 서비스명, 금액, 다음 결제일, 감지 신뢰도가 이 화면에 표시될 예정입니다. (5~8주차 작업)</div>
+
+      {error && <div className="card error-text">{error}</div>}
+      {!error && !result && <div className="card muted">불러오는 중...</div>}
+
+      {result && (
+        <>
+          <div className="sub-summary">
+            <div className="card sub-stat">
+              <div className="sub-stat-value">{active.length}개</div>
+              <div className="sub-stat-label">이용 중인 구독 후보{ended > 0 && ` (해지 ${ended}개 별도)`}</div>
+            </div>
+            <div className="card sub-stat">
+              <div className="sub-stat-value">
+                {krwTotal.toLocaleString('ko-KR')}원{usdTotal > 0 && ` + $${usdTotal.toFixed(2)}`}
+              </div>
+              <div className="sub-stat-label">최근 결제 금액 합계 (월 1회 결제 가정)</div>
+            </div>
+            <div className="card sub-stat">
+              <div className="sub-stat-value">{merged.length}개</div>
+              <div className="sub-stat-label">정규화로 이름이 바뀐 가맹점</div>
+            </div>
+          </div>
+
+          <section className="card sub-table-card">
+            <div className="card-title">구독 후보</div>
+            <p className="muted sub-desc">
+              메일 영수증과 CSV 결제를 같은 서비스끼리 묶어 계산한 초안입니다. 결제 주기 탐지는 9주차에 추가됩니다. 행을 누르면 근거를 볼
+              수 있습니다.
+            </p>
+            {candidates.length === 0 ? (
+              <p className="muted">
+                아직 구독 후보가 없습니다. <Link to="/mail">메일 수집</Link>이나 <Link to="/transactions">거래내역</Link>에서 데이터를
+                가져오세요.
+              </p>
+            ) : (
+              <table className="sub-table">
+                <thead>
+                  <tr>
+                    <th>서비스명</th>
+                    <th>금액</th>
+                    <th>다음 결제일</th>
+                    <th>감지 신뢰도</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {candidates.map((c) => (
+                    <Fragment key={c.name}>
+                      <tr
+                        className={`sub-row${c.status === 'ACTIVE' ? '' : ' sub-ended'}`}
+                        onClick={() => setOpen(open === c.name ? null : c.name)}
+                      >
+                        <td>
+                          <div className="sub-service">
+                            <span className="sub-icon">{c.name.slice(0, 1)}</span>
+                            <div>
+                              <div className="sub-name">{c.name}</div>
+                              {c.category && <span className="sub-category">{c.category}</span>}
+                              {c.status !== 'ACTIVE' && (
+                                <span className="sub-cancel">
+                                  {c.status === 'CANCELLING' ? '해지 예정' : '해지됨'}
+                                  {c.cancelledOn && ` ${c.cancelledOn}`}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td onClick={(e) => editing === c.name && e.stopPropagation()}>
+                          {editing === c.name ? (
+                            <form className="sub-amount-form" onSubmit={(e) => saveAmount(e, c.name)}>
+                              <input
+                                autoFocus
+                                inputMode="decimal"
+                                placeholder="금액 (비우면 원래 값)"
+                                value={draft}
+                                onChange={(e) => setDraft(e.target.value)}
+                              />
+                              <button className="btn-primary" type="submit">
+                                저장
+                              </button>
+                              <button className="btn-secondary" type="button" onClick={() => setEditing(null)}>
+                                취소
+                              </button>
+                              {saveError && <div className="error-text">{saveError}</div>}
+                            </form>
+                          ) : (
+                            <div className="sub-amount">
+                              {c.amount === null ? <span className="muted">금액 미확인</span> : money(c.amount, c.currency)}
+                              {c.amountEdited && <span className="sub-edited">직접 입력</span>}
+                              <button
+                                type="button"
+                                className="sub-edit-button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  startEdit(c);
+                                }}
+                              >
+                                {c.amount === null ? '입력' : '수정'}
+                              </button>
+                            </div>
+                          )}
+                          {c.scheduledAmount !== null && (
+                            <div className="sub-scheduled">
+                              예정 {money(c.scheduledAmount, c.currency)}
+                              {c.scheduledOn && ` (${c.scheduledOn}부터)`}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          {c.nextBillingOn ? (
+                            <>
+                              <div>{dayOfMonth(c.nextBillingOn)}</div>
+                              <div className="muted sub-date">
+                                {c.nextBillingOn}
+                                {c.nextBillingEstimated && <span className="sub-estimated">예상</span>}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="sub-confidence-cell">
+                            <span className={`sub-confidence ${c.confidence >= 70 ? 'high' : 'mid'}`}>{c.confidence}%</span>
+                            {(c.confidence <= DELETABLE_CONFIDENCE || c.status !== 'ACTIVE') && (
+                              <button
+                                type="button"
+                                className="sub-delete-button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setHidden(c.name, true);
+                                }}
+                              >
+                                삭제
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                      {open === c.name && (
+                        <tr className="sub-detail">
+                          <td colSpan={4}>
+                            <div>
+                              <strong>근거</strong> {c.reasons.join(' · ')}
+                            </div>
+                            <div>
+                              <strong>출처</strong> {c.sources.map((s) => SOURCE_LABEL[s]).join(' · ')} · 결제 {c.paymentCount}건
+                              {c.lastPaidOn && ` · 마지막 결제 ${c.lastPaidOn}`}
+                            </div>
+                            <div>
+                              <strong>묶인 원래 이름</strong> {c.rawNames.join(', ')}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          {result.hidden.length > 0 && (
+            <section className="card sub-table-card">
+              <button type="button" className="sub-hidden-toggle" onClick={() => setShowHidden(!showHidden)}>
+                숨긴 항목 {result.hidden.length}개 {showHidden ? '접기' : '보기'}
+              </button>
+              {showHidden && (
+                <ul className="sub-hidden-list">
+                  {result.hidden.map((c) => (
+                    <li key={c.name}>
+                      <span>
+                        <strong>{c.name}</strong>
+                        <span className="muted">
+                          {' '}
+                          · 신뢰도 {c.confidence}%{c.status !== 'ACTIVE' && ' · 해지'}
+                        </span>
+                      </span>
+                      <button type="button" className="btn-secondary" onClick={() => setHidden(c.name, false)}>
+                        복원
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          <section className="card sub-table-card">
+            <div className="card-title">가맹점명 정규화 (전 → 후)</div>
+            <p className="muted sub-desc">
+              결제대행 표시·회사 형태·결제 관련 말을 지운 뒤, 별칭 사전(넷플릭스 = Netflix 등)으로 대표 이름을 찾고, 사전에 없는 이름은 문자열
+              유사도로 비슷한 것끼리 묶습니다.
+            </p>
+            {result.normalization.length === 0 ? (
+              <p className="muted">정규화할 가맹점명이 없습니다.</p>
+            ) : (
+              <table className="sub-table norm-table">
+                <thead>
+                  <tr>
+                    <th>원래 이름</th>
+                    <th>정규화된 이름</th>
+                    <th>방법</th>
+                    <th>건수</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => (
+                    <tr key={r.raw} className={r.raw === r.normalized ? 'norm-same' : undefined}>
+                      <td>{r.raw}</td>
+                      <td>
+                        <strong>{r.normalized}</strong>
+                        {r.category && <span className="sub-category">{r.category}</span>}
+                      </td>
+                      <td>
+                        <span className={`norm-method norm-${r.method}`}>
+                          {r.method === 'cleaned' && r.raw === r.normalized ? '그대로' : METHOD_LABEL[r.method]}
+                        </span>
+                      </td>
+                      <td className="muted">
+                        {r.count}건 · {r.sources.map((s) => SOURCE_LABEL[s]).join('·')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+        </>
+      )}
     </div>
   );
 }

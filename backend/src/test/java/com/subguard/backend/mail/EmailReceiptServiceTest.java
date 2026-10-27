@@ -52,7 +52,7 @@ class EmailReceiptServiceTest {
 
         EmailReceiptService.SaveResult result = service.saveNew(user, EmailReceipt.Provider.GMAIL, List.of(mail("a")));
 
-        assertEquals(new EmailReceiptService.SaveResult(1, 1, true), result);
+        assertEquals(new EmailReceiptService.SaveResult(1, 1, 0, true), result);
         ArgumentCaptor<EmailReceipt> saved = ArgumentCaptor.forClass(EmailReceipt.class);
         verify(repository).save(saved.capture());
         assertEquals("Netflix", saved.getValue().getMerchant());
@@ -77,7 +77,7 @@ class EmailReceiptServiceTest {
                 service.saveNew(user, EmailReceipt.Provider.NAVER, List.of(mail("old"), mail("done")));
 
         // 새로 저장한 메일은 없고, 추출 전이던 메일 하나만 추출 결과가 채워진다
-        assertEquals(new EmailReceiptService.SaveResult(0, 1, true), result);
+        assertEquals(new EmailReceiptService.SaveResult(0, 1, 0, true), result);
         verify(repository).save(notExtracted);
         verify(repository, never()).save(extracted);
         verify(ai, times(1)).extract(any());
@@ -99,11 +99,23 @@ class EmailReceiptServiceTest {
 
         EmailReceiptService.SaveResult result = service.saveNew(user, EmailReceipt.Provider.GMAIL, List.of(mail("notice")));
 
-        assertEquals(new EmailReceiptService.SaveResult(0, 1, true), result);
+        assertEquals(new EmailReceiptService.SaveResult(0, 1, 0, true), result);
         verify(repository).save(old);
         assertEquals("SCHEDULED", old.getMailType());
         assertNull(old.getBilledOn());
         assertEquals(LocalDate.of(2026, 10, 2), old.getNextBillingOn());
+    }
+
+    @Test
+    void newMailClassifiedAsOtherIsNotSaved() {
+        when(repository.findByUserIdAndProviderAndExternalId(eq(1L), any(), any())).thenReturn(Optional.empty());
+        when(ai.extract(any())).thenReturn(new AiServiceClient.ExtractResult(
+                null, null, null, null, null, null, null, "OTHER", null, "", List.of(), true));
+
+        EmailReceiptService.SaveResult result = service.saveNew(user, EmailReceipt.Provider.GMAIL, List.of(mail("ad")));
+
+        assertEquals(new EmailReceiptService.SaveResult(0, 0, 1, true), result);
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -114,7 +126,7 @@ class EmailReceiptServiceTest {
         EmailReceiptService.SaveResult result =
                 service.saveNew(user, EmailReceipt.Provider.GMAIL, List.of(mail("a"), mail("b")));
 
-        assertEquals(new EmailReceiptService.SaveResult(2, 0, false), result);
+        assertEquals(new EmailReceiptService.SaveResult(2, 0, 0, false), result);
         verify(repository, times(2)).save(any());
         // 한 번 실패하면 남은 메일은 AI 호출 없이 저장만 한다
         verify(ai, times(1)).extract(any());

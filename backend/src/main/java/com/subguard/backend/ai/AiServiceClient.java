@@ -41,6 +41,32 @@ public class AiServiceClient {
                                 boolean nerAvailable) {
     }
 
+    public record NormalizeRequest(List<String> names) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record NormalizedName(String raw, String normalized, String category, boolean subscription,
+                                 String method) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record NormalizeResponse(List<NormalizedName> results) {
+    }
+
+    // 가맹점명 목록을 정규화한다(입력 순서 그대로 돌려받음)
+    public List<NormalizedName> normalize(List<String> names) {
+        if (names.isEmpty()) {
+            return List.of();
+        }
+        try {
+            NormalizeResponse response = restClient.post().uri("/normalize").body(new NormalizeRequest(names))
+                    .retrieve().body(NormalizeResponse.class);
+            return response == null || response.results() == null ? List.of() : response.results();
+        } catch (RestClientException e) {
+            throw new AiServiceUnavailableException(e);
+        }
+    }
+
     public ExtractResult extract(ExtractRequest request) {
         try {
             return restClient.post().uri("/extract").body(request).retrieve().body(ExtractResult.class);

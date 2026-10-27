@@ -21,12 +21,14 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     user_id BIGINT NOT NULL,
     merchant_name VARCHAR(255) NOT NULL,
-    amount DECIMAL(12, 2) NOT NULL,
+    -- 사용자가 직접 입력한 금액(없을 수 있음). 구독 목록에서 숨긴 항목은 hidden_at에 숨긴 시각
+    amount DECIMAL(12, 2) NULL,
     billing_day INT,
     category VARCHAR(50),
     status ENUM('ACTIVE', 'CANCELLED') NOT NULL DEFAULT 'ACTIVE',
     detection_source ENUM('EMAIL', 'CSV', 'MANUAL', 'CHATBOT') NOT NULL DEFAULT 'MANUAL',
     confidence DOUBLE,
+    hidden_at TIMESTAMP NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT fk_subscriptions_user FOREIGN KEY (user_id) REFERENCES users (id)
