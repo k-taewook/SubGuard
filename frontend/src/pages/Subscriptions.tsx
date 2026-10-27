@@ -9,6 +9,8 @@ type Source = 'EMAIL' | 'CSV';
 
 type Status = 'ACTIVE' | 'CANCELLING' | 'CANCELLED';
 
+type Cycle = 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
+
 type Candidate = {
   name: string;
   category: string | null;
@@ -27,6 +29,9 @@ type Candidate = {
   sources: Source[];
   paymentCount: number;
   rawNames: string[];
+  cycle: Cycle | null;
+  cycleIntervalDays: number | null;
+  monthlyAmount: number | null;
 };
 
 type NormalizationRow = {
@@ -43,6 +48,9 @@ type Result = { candidates: Candidate[]; hidden: Candidate[]; normalization: Nor
 // 신뢰도가 낮거나 해지된 후보만 목록에서 지울 수 있다
 const DELETABLE_CONFIDENCE = 60;
 
+// App Store·Google Play 대리 결제처럼 어떤 앱의 결제인지 모르는 후보의 카테고리(ai-service 서비스 사전과 같은 이름)
+const STORE_CATEGORY = '앱마켓';
+
 const SOURCE_LABEL: Record<Source, string> = { EMAIL: '메일', CSV: 'CSV' };
 const METHOD_LABEL: Record<NormalizationRow['method'], string> = {
   dictionary: '사전',
@@ -56,8 +64,21 @@ function money(amount: number | null, currency: string | null) {
   return currency === 'USD' ? `$${amount.toFixed(2)}` : `${amount.toLocaleString('ko-KR')}원`;
 }
 
-function dayOfMonth(date: string) {
-  return `매월 ${Number(date.slice(8, 10))}일`;
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+// 판별한 결제 주기로 다음 결제일을 읽기 쉽게 쓴다. 주기를 모르면 월 결제로 가정한다
+function cycleLabel(cycle: Cycle | null, date: string) {
+  const [y, m, d] = date.split('-').map(Number);
+  switch (cycle) {
+    case 'WEEKLY':
+      return `매주 ${WEEKDAYS[new Date(y, m - 1, d).getDay()]}요일`;
+    case 'QUARTERLY':
+      return `3개월마다 ${d}일`;
+    case 'YEARLY':
+      return `매년 ${m}월 ${d}일`;
+    default:
+      return `매월 ${d}일`;
+  }
 }
 
 export default function Subscriptions() {
@@ -129,8 +150,9 @@ export default function Subscriptions() {
   // 해지했거나 해지 예정인 구독은 합계에서 뺀다
   const active = candidates.filter((c) => c.status === 'ACTIVE');
   const ended = candidates.length - active.length;
-  const krwTotal = active.filter((c) => c.currency === 'KRW' && c.amount !== null).reduce((s, c) => s + (c.amount ?? 0), 0);
-  const usdTotal = active.filter((c) => c.currency === 'USD' && c.amount !== null).reduce((s, c) => s + (c.amount ?? 0), 0);
+  // 연간·주간 결제는 한 달 기준으로 바꾼 금액(monthlyAmount)으로 더한다
+  const krwTotal = active.filter((c) => c.currency === 'KRW').reduce((s, c) => s + (c.monthlyAmount ?? 0), 0);
+  const usdTotal = active.filter((c) => c.currency === 'USD').reduce((s, c) => s + (c.monthlyAmount ?? 0), 0);
   const merged = (result?.normalization ?? []).filter((r) => r.raw !== r.normalized);
   // 이름이 바뀐 것부터 보여준다(발표 때 정규화 전/후 비교가 바로 보이도록)
   const rows = [...(result?.normalization ?? [])].sort(
@@ -155,7 +177,7 @@ export default function Subscriptions() {
               <div className="sub-stat-value">
                 {krwTotal.toLocaleString('ko-KR')}원{usdTotal > 0 && ` + $${usdTotal.toFixed(2)}`}
               </div>
-              <div className="sub-stat-label">최근 결제 금액 합계 (월 1회 결제 가정)</div>
+              <div className="sub-stat-label">월 환산 구독료 합계 (연간 결제는 12로 나눔)</div>
             </div>
             <div className="card sub-stat">
               <div className="sub-stat-value">{merged.length}개</div>
@@ -166,8 +188,8 @@ export default function Subscriptions() {
           <section className="card sub-table-card">
             <div className="card-title">구독 후보</div>
             <p className="muted sub-desc">
-              메일 영수증과 CSV 결제를 같은 서비스끼리 묶어 계산한 초안입니다. 결제 주기 탐지는 9주차에 추가됩니다. 행을 누르면 근거를 볼
-              수 있습니다.
+              메일 영수증과 CSV 결제를 같은 서비스끼리 묶고, 결제 간격으로 주기(매주·매월·3개월·매년)를 판별해 다음 결제일을 예측합니다.
+              행을 누르면 근거를 볼 수 있습니다.
             </p>
             {candidates.length === 0 ? (
               <p className="muted">
@@ -197,6 +219,7 @@ export default function Subscriptions() {
                             <div>
                               <div className="sub-name">{c.name}</div>
                               {c.category && <span className="sub-category">{c.category}</span>}
+                              {c.category === STORE_CATEGORY && <span className="sub-unknown">서비스 미확인</span>}
                               {c.status !== 'ACTIVE' && (
                                 <span className="sub-cancel">
                                   {c.status === 'CANCELLING' ? '해지 예정' : '해지됨'}
@@ -250,7 +273,10 @@ export default function Subscriptions() {
                         <td>
                           {c.nextBillingOn ? (
                             <>
-                              <div>{dayOfMonth(c.nextBillingOn)}</div>
+                              <div>
+                                {cycleLabel(c.cycle, c.nextBillingOn)}
+                                {c.cycle === null && <span className="sub-estimated">주기 미확인</span>}
+                              </div>
                               <div className="muted sub-date">
                                 {c.nextBillingOn}
                                 {c.nextBillingEstimated && <span className="sub-estimated">예상</span>}
@@ -291,6 +317,12 @@ export default function Subscriptions() {
                             <div>
                               <strong>묶인 원래 이름</strong> {c.rawNames.join(', ')}
                             </div>
+                            {c.category === STORE_CATEGORY && (
+                              <div className="muted">
+                                App Store·Google Play 대리 결제는 메일에 어떤 앱인지 적혀 있지 않아, 같은 금액·주기의 구독이 하나뿐일 때만
+                                자동으로 묶습니다. 어떤 서비스인지 직접 지정하는 기능은 10주차에 추가됩니다.
+                              </div>
+                            )}
                           </td>
                         </tr>
                       )}

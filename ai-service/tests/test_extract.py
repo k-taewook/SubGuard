@@ -313,3 +313,148 @@ def test_extract_endpoint(rules_only):
 def test_ner_model_finds_organization_in_korean_text():
     entities = ner.find_entities("쿠팡 와우 멤버십 월회비가 신한카드로 결제되었습니다.")
     assert any(e.label == "OG" for e in entities)
+
+
+# 결제대행(카카오페이·네이버페이·토스페이·PAYCO) 영수증: 제목은 "[카카오페이] 결제가 완료되었어요."뿐이고 서비스명은 본문 항목에 있다(가짜 메일)
+KAKAOPAY_TABLE = (
+    "<html><body><table><tr><td>카카오페이 결제 내역</td></tr>"
+    "<tr><td>구매처</td><td>Google</td></tr><tr><td>상품명</td><td>YouTube Premium</td></tr>"
+    "<tr><td>결제일시</td><td>2026.10.15 12:34</td></tr><tr><td>결제금액</td><td>14,900원</td></tr>"
+    "<tr><td>결제수단</td><td>카카오페이머니</td></tr></table></body></html>")
+PAY_RECEIVED = datetime(2026, 10, 15, 4, 0, tzinfo=timezone.utc)
+
+
+def test_kakaopay_receipt_uses_product_field_instead_of_processor_in_subject():
+    r = extract("카카오페이 <noreply@kakaopay.com>", "[카카오페이] 결제가 완료되었어요.", KAKAOPAY_TABLE, PAY_RECEIVED)
+    assert (r.merchant, r.merchantSource) == ("YouTube Premium", "field")
+    assert (r.amount, r.billedOn, r.mailType) == (Decimal("14900"), date(2026, 10, 15), "PAID")
+
+
+def test_field_value_on_next_line_is_read():
+    body = "구매처\nGoogle\n상품명\nYouTube Premium\n결제 일시\n2026.10.15 12:34\n결제 금액\n14,900원"
+    r = extract("카카오페이 <noreply@kakaopay.com>", "[카카오페이] 결제가 완료되었어요.", body, PAY_RECEIVED)
+    assert r.merchant == "YouTube Premium"
+
+
+@pytest.mark.parametrize("sender, subject, body, merchant", [
+    # 사전에 없는 가게는 상품명(월 회원권)보다 가맹점명을 쓴다
+    ("네이버페이 <naverpayadmin_noreply@navercorp.com>", "[네이버페이] 결제하신 내역을 안내해 드립니다.",
+     "가맹점명 : 동네헬스장\n상품명 : 월 회원권\n결제일시 : 2026.10.05 09:00\n총 결제금액 : 50,000원", "동네헬스장"),
+    # 사용처가 사전의 회사명이면 서비스명으로 바꾼다
+    ("토스페이 <no-reply@toss.im>", "토스페이 결제 완료 안내",
+     "사용처 넷플릭스서비시스코리아\n결제 금액 17,000원\n결제 일시 2026-10-03 00:05", "Netflix"),
+    # "가맹점 정보" 같은 제목 줄은 건너뛰고, "외 1건"은 뺀다
+    ("PAYCO <payco@nhn.com>", "[PAYCO] 결제 완료", "가맹점 정보\n상점명 (주)우아한형제들\n상품명 배민클럽 외 1건\n결제금액 3,990원",
+     "배민클럽"),
+])
+def test_payment_processor_receipts_read_merchant_and_product_fields(sender, subject, body, merchant):
+    assert extract(sender, subject, body, PAY_RECEIVED).merchant == merchant
+
+
+def test_processor_receipt_without_fields_falls_back_to_processor_name():
+    r = extract("카카오페이 <noreply@kakaopay.com>", "[카카오페이] 결제가 완료되었어요.", "결제금액 14,900원", PAY_RECEIVED)
+    assert r.merchant == "카카오페이"
+
+
+# 실제 카카오페이 영수증 형식: 항목마다 "- " 목록 기호가 붙고, 아래에 충전계좌(은행명)가 나온다(번호는 가짜)
+KAKAOPAY_LIST = """결제가 완료되었어요.
+결제정보
+- 구매처 : Google
+- 상품명 : Youtube Subscription
+* 상세 항목은 '플레이스토어 > 계정 > 주문내역'에서 확인 가능합니다.
+- 결제일시 : 2026. 10. 23. 14:28
+- 결제금액 : 14,900원
+- 결제수단 : 카카오페이머니
+- 잔액충전 : 14,900원
+- 충전계좌 : 농협***0000
+- 가맹점 주문번호 : TEST-ORDER-0000
+외국환거래법 제8조에 따라 해외 거래 내역을 금융감독원에 제공합니다.
+최종결제금액 14,900원
+해외결제 등록내역은 카카오페이 앱 > 설정 > 자동·정기결제 메뉴에서 확인해주세요."""
+
+
+def test_kakaopay_fields_with_list_marks_are_read_instead_of_bank_name():
+    r = extract("카카오페이 <no-reply@kakaopaycorp.net>", "[카카오페이] 결제가 완료되었어요.", KAKAOPAY_LIST, PAY_RECEIVED)
+    assert (r.merchant, r.merchantSource) == ("YouTube Premium", "field")
+    assert (r.amount, r.billedOn, r.mailType) == (Decimal("14900"), date(2026, 10, 23), "PAID")
+
+
+# 디즈니+ 정기 결제 확인(자동 갱신 완료)과 멤버십 취소 메일(가짜 메일, 실제 형식을 따라 씀)
+DISNEY = "Disney+ <disneyplus@trx.mail2.disneyplus.com>"
+DISNEY_RENEWED = """멤버십 자동 갱신
+스트리밍 서비스를 계속 이용하실 수 있습니다.
+멤버십 갱신 확인:
+멤버십
+디즈니+ 스탠다드
+요금 상세 내역
+디즈니+ 스탠다드
+매월 ₩9,900
+(부가세 10% 포함)"""
+DISNEY_CANCELLED = """디즈니+ 멤버십이 취소되었습니다
+아쉽지만 작별 인사를 드립니다. 디즈니+에 대한 액세스가 2026년 10월 02일에 종료됩니다.
+하지만 언제든지 멤버십 취소를 철회하고 멤버십을 재시작하실 수 있습니다."""
+
+
+def test_renewal_confirmation_is_paid_not_scheduled():
+    # 본문의 "자동 갱신"은 예고 신호지만, "정기 결제 확인"·"갱신 확인"은 이미 결제가 끝났다는 뜻이다
+    r = extract(DISNEY, "디즈니+ 멤버십 정기 결제 확인", DISNEY_RENEWED, datetime(2026, 9, 2, 2, 12, tzinfo=timezone.utc))
+    assert (r.mailType, r.merchant, r.amount) == ("PAID", "Disney+", Decimal("9900"))
+    assert r.billedOn == date(2026, 9, 2)
+
+
+def test_membership_cancelled_mail_without_keyword_in_subject():
+    r = extract(DISNEY, "아쉽지만 작별 인사를 드립니다", DISNEY_CANCELLED, datetime(2026, 9, 29, 2, 21, tzinfo=timezone.utc))
+    assert (r.mailType, r.merchant, r.nextBillingOn) == ("CANCELLED", "Disney+", date(2026, 10, 2))
+
+
+def test_request_to_confirm_payment_is_not_paid():
+    r = extract("Netflix <info@account.netflix.com>", "결제 정보 업데이트", "결제 확인이 필요합니다. 결제 수단을 업데이트해 주세요.",
+                datetime(2026, 9, 2, tzinfo=timezone.utc))
+    assert r.mailType != "PAID"
+
+
+def _store_receipt(merchant, product):
+    return (f"결제정보\n- 구매처 : {merchant}\n- 상품명 : {product}\n"
+            "- 결제일시 : 2026. 10. 9. 18:06\n- 결제금액 : 2,900원\n- 가맹점 주문번호 : TEST-0000")
+
+
+@pytest.mark.parametrize("merchant, product, expected", [
+    # 앱마켓 공통 표기: 상품명 속 'Apple Music' 글자로 오인하지 않고 결제 창구 이름만 남긴다(어떤 앱인지는 backend가 찾음)
+    ("Apple Services", "App Store & Apple Music: 10.09 구입 항목", "App Store"),
+    ("Google", "Google Play 구매 항목", "Google Play"),
+    # 상품명이 구체적이면 그 서비스
+    ("Apple Services", "Apple Music 개인 멤버십", "Apple Music"),
+    ("Google", "Youtube Subscription", "YouTube Premium"),
+])
+def test_app_store_receipts_via_kakaopay(merchant, product, expected):
+    r = extract("카카오페이 <no-reply@kakaopaycorp.com>", "[카카오페이] 결제가 완료되었어요.",
+                _store_receipt(merchant, product), PAY_RECEIVED)
+    assert (r.merchant, r.amount, r.mailType) == (expected, Decimal("2900"), "PAID")
+
+
+# 라프텔 휴면 계정 전환 안내(가짜 메일). "전환되면 … 멤버십이 해지됩니다"는 조건 문장이라 해지가 아니다
+LAFTEL_DORMANT = """안녕하세요, 라프텔입니다.
+회원님의 계정이 1년 이상 로그인 기록이 없어 2026년 10월 23일에 휴면 계정으로 전환될 예정입니다.
+휴면 계정으로 전환되면 회원님의 개인정보는 별도로 분리 보관되며, 이용 중인 멤버십 및 자동결제가 해지됩니다."""
+
+
+def test_dormant_account_notice_is_not_cancellation():
+    r = extract("라프텔 <noreply@notice.laftel.net>", "[라프텔] 휴면 계정 전환 안내", LAFTEL_DORMANT,
+                datetime(2026, 9, 23, 15, 35, tzinfo=timezone.utc))
+    assert r.mailType == "OTHER"
+    assert "휴면" in r.mailTypeEvidence
+
+
+@pytest.mark.parametrize("body", [
+    "결제 수단을 업데이트하지 않으면 멤버십이 해지됩니다.",
+    "구독 해지 시 남은 기간은 환불되지 않으며, 정기결제가 종료됩니다.",
+])
+def test_conditional_cancellation_sentence_is_not_cancellation(body):
+    r = extract("OO <noreply@oo.example>", "[OO] 이용 안내", body, datetime(2026, 9, 2, tzinfo=timezone.utc))
+    assert r.mailType != "CANCELLED"
+
+
+def test_actual_cancellation_after_conditional_sentence_is_still_found():
+    body = "결제 수단을 업데이트하지 않으면 멤버십이 해지됩니다.\n요청에 따라 멤버십이 해지되었습니다."
+    r = extract("OO <noreply@oo.example>", "[OO] 멤버십 안내", body, datetime(2026, 9, 2, tzinfo=timezone.utc))
+    assert (r.mailType, r.mailTypeEvidence) == ("CANCELLED", "멤버십이 해지되었")

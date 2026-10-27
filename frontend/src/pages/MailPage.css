@@ -114,3 +114,26 @@
   background: #e1f5ea;
   color: #1e8a4c;
 }
+
+.mail-ignored {
+  margin-top: 6px;
+  font-size: 13px;
+}
+
+.mail-ignored summary {
+  cursor: pointer;
+  color: var(--primary);
+}
+
+.mail-ignored ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.mail-ignored li {
+  margin-bottom: 4px;
+}
+
+.mail-ignored-subject {
+  font-weight: 500;
+}

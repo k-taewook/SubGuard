@@ -62,6 +62,6 @@ public class SubscriptionController {
     @ExceptionHandler(AiServiceUnavailableException.class)
     public ResponseEntity<Map<String, String>> handleUnavailable(AiServiceUnavailableException e) {
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                .body(Map.of("message", "가맹점명 정규화에 AI 서비스가 필요합니다. ai-service(8000번)가 실행 중인지 확인하세요."));
+                .body(Map.of("message", "가맹점명 정규화·결제 주기 판별에 AI 서비스가 필요합니다. ai-service(8000번)가 실행 중인지 확인하세요."));
     }
 }

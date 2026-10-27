@@ -54,3 +54,11 @@ def test_normalize_endpoint_keeps_input_order():
     body = res.json()["results"]
     assert [b["normalized"] for b in body] == ["Spotify", "Spotify", "이마트"]
     assert body[0]["category"] == "음악"
+
+
+def test_app_stores_are_payment_channels_not_subscriptions():
+    for raw in ["Apple Services", "APPLE.COM/BILL", "App Store"]:
+        r = normalize([raw])[0]
+        assert (r.normalized, r.category, r.subscription) == ("App Store", "앱마켓", False)
+    # 앱마켓 이름 뒤에 구체적인 서비스가 붙으면 그 서비스
+    assert names(normalize(["Google Play YouTube Premium", "GOOGLE*YOUTUBE"])) == ["YouTube Premium", "YouTube Premium"]

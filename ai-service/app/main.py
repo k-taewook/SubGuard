@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from app.extraction import ner
 from app.extraction.extractor import extract
 from app.normalize.normalizer import normalize
+from app.periodicity.detector import detect
 
 
 @asynccontextmanager
@@ -96,3 +97,33 @@ class NormalizeResponse(BaseModel):
 @app.post("/normalize")
 def normalize_names(request: NormalizeRequest) -> NormalizeResponse:
     return NormalizeResponse(results=[NormalizedNameResponse(**vars(r)) for r in normalize(request.names)])
+
+
+class PaymentSeries(BaseModel):
+    key: str
+    dates: list[date]
+
+
+class PeriodicityRequest(BaseModel):
+    series: list[PaymentSeries]
+
+
+class PeriodicityResponseItem(BaseModel):
+    key: str
+    cycle: str | None
+    intervalDays: float | None
+    intervals: int
+    matched: int
+    regularity: float
+    nextOn: date | None
+
+
+class PeriodicityResponse(BaseModel):
+    results: list[PeriodicityResponseItem]
+
+
+# 서비스별 결제 날짜 목록을 받아 결제 주기와 다음 결제일을 판별한다(입력 순서 그대로 반환)
+@app.post("/periodicity")
+def periodicity(request: PeriodicityRequest) -> PeriodicityResponse:
+    return PeriodicityResponse(
+        results=[PeriodicityResponseItem(**vars(detect(s.key, s.dates))) for s in request.series])

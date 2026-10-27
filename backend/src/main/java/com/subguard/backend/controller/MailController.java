@@ -56,11 +56,14 @@ public class MailController {
         }
     }
 
-    public record SyncResponse(EmailReceipt.Provider provider, int fetched, int saved, int extracted, int ignored,
-                               boolean aiAvailable) {
-        static SyncResponse of(EmailReceipt.Provider provider, int fetched, EmailReceiptService.SaveResult result) {
-            return new SyncResponse(provider, fetched, result.saved(), result.extracted(), result.ignored(),
-                    result.aiAvailable());
+    // folders: 확인한 메일함 수(Gmail API는 0), scanned: 제목·발신자를 확인한 메일 수, fetched: 그중 영수증 후보로 본문까지 읽은 메일 수
+    public record SyncResponse(EmailReceipt.Provider provider, int folders, int scanned, int fetched, int saved,
+                               int extracted, int ignored, boolean aiAvailable,
+                               List<EmailReceiptService.IgnoredMail> ignoredMails) {
+        static SyncResponse of(EmailReceipt.Provider provider, int folders, int scanned, int fetched,
+                               EmailReceiptService.SaveResult result) {
+            return new SyncResponse(provider, folders, scanned, fetched, result.saved(), result.extracted(),
+                    result.ignored(), result.aiAvailable(), result.ignoredMails());
         }
     }
 
@@ -88,7 +91,8 @@ public class MailController {
         }
         List<EmailReceiptService.CollectedMail> mails = gmailService.fetchReceipts(token.getTokenValue());
         EmailReceiptService.SaveResult result = receiptService.saveNew(user, EmailReceipt.Provider.GMAIL, mails);
-        return SyncResponse.of(EmailReceipt.Provider.GMAIL, mails.size(), result);
+        // Gmail은 서버에서 검색어로 거른 메일만 받으므로 확인한 수와 읽은 수가 같다
+        return SyncResponse.of(EmailReceipt.Provider.GMAIL, 0, mails.size(), mails.size(), result);
     }
 
     @PostMapping("/gmail-imap/sync")
@@ -104,9 +108,10 @@ public class MailController {
     private SyncResponse syncImap(Authentication authentication, ImapMailService.Server server,
                                   EmailReceipt.Provider provider, ImapCredentials credentials) {
         User user = userService.current((OAuth2User) authentication.getPrincipal());
-        List<EmailReceiptService.CollectedMail> mails =
+        ImapMailService.FetchResult fetched =
                 imapMailService.fetchReceipts(server, credentials.username(), credentials.appPassword());
-        return SyncResponse.of(provider, mails.size(), receiptService.saveNew(user, provider, mails));
+        return SyncResponse.of(provider, fetched.folders(), fetched.scanned(), fetched.mails().size(),
+                receiptService.saveNew(user, provider, fetched.mails()));
     }
 
     @ExceptionHandler(MailSyncException.class)

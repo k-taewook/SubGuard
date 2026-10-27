@@ -1,0 +1,122 @@
+package com.subguard.backend.subscription;
+
+import com.subguard.backend.ai.AiServiceClient;
+import com.subguard.backend.subscription.SubscriptionCandidateService.Evidence;
+import com.subguard.backend.subscription.SubscriptionCandidateService.Kind;
+import com.subguard.backend.subscription.SubscriptionCandidateService.Source;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DashboardServiceTest {
+
+    private static final LocalDate TODAY = LocalDate.of(2026, 10, 20);
+
+    private static AiServiceClient.NormalizedName dict(String name, String category) {
+        return new AiServiceClient.NormalizedName(name, name, category, true, "dictionary");
+    }
+
+    private static final Map<String, AiServiceClient.NormalizedName> NORMALIZED = Map.of(
+            "Netflix", dict("Netflix", "영상"),
+            "KT", dict("KT", "통신"),
+            "YouTube Premium", dict("YouTube Premium", "영상"),
+            "배민클럽", dict("배민클럽", "멤버십"),
+            "Claude", dict("Claude", "AI"),
+            "Google One", dict("Google One", "클라우드"));
+
+    private static Evidence csv(String name, String date, String amount) {
+        return new Evidence(name, Source.CSV, Kind.PAID, new BigDecimal(amount), "KRW", LocalDate.parse(date), null);
+    }
+
+    private static Evidence mail(String name, Kind kind, String amount, String currency, String date, String next) {
+        return new Evidence(name, Source.EMAIL, kind, amount == null ? null : new BigDecimal(amount), currency,
+                date == null ? null : LocalDate.parse(date), next == null ? null : LocalDate.parse(next));
+    }
+
+    private static final List<Evidence> EVIDENCE = List.of(
+            csv("Netflix", "2026-09-03", "17000"),
+            csv("Netflix", "2026-10-03", "17000"),
+            // KT는 10월 결제 전(다음 결제 10/25 예상)
+            csv("KT", "2026-08-25", "55000"),
+            csv("KT", "2026-09-25", "55000"),
+            // 이번 달 새로 시작한 구독
+            csv("YouTube Premium", "2026-10-15", "14900"),
+            // 금액 없는 영수증
+            mail("배민클럽", Kind.PAID, null, null, "2026-09-12", null),
+            mail("배민클럽", Kind.PAID, null, null, "2026-10-12", null),
+            // 외화 결제는 원화 합계에 넣지 않는다
+            mail("Claude", Kind.PAID, "22", "USD", "2026-10-05", null),
+            // 해지 예정인 구독은 개수만 따로 센다
+            mail("Google One", Kind.PAID, "2400", "KRW", "2026-10-01", null),
+            mail("Google One", Kind.CANCELLED, null, null, null, "2026-11-01"));
+
+    private static DashboardService.Summary summary(Map<String, BigDecimal> edited) {
+        SubscriptionCandidateService.Result result = SubscriptionCandidateService.compute(new ArrayList<>(EVIDENCE),
+                NORMALIZED, TODAY, edited, Map.of(), SubscriptionCandidateServiceTest.FAKE);
+        return DashboardService.compute(result.candidates(), TODAY);
+    }
+
+    @Test
+    void sumsThisMonthPaymentsAndRemainingBillsAndComparesWithLastMonth() {
+        DashboardService.Summary s = summary(Map.of());
+
+        assertEquals(YearMonth.of(2026, 10), s.month());
+        // 10월 결제: Netflix 17,000 + YouTube 14,900 + Google One 2,400(해지 예정이지만 이미 결제됨)
+        assertEquals(new BigDecimal("34300"), s.paidThisMonth());
+        // 10월 안에 남은 결제: KT 10/25 예상
+        assertEquals(new BigDecimal("55000"), s.remainingThisMonth());
+        assertEquals(new BigDecimal("89300"), s.expectedThisMonth());
+        // 9월 결제: Netflix 17,000 + KT 55,000 (배민클럽은 금액 없음)
+        assertEquals(new BigDecimal("72000"), s.lastMonth());
+        assertEquals(new BigDecimal("17300"), s.change());
+        assertEquals(24.0, s.changeRate());
+        assertEquals(Map.of("USD", new BigDecimal("22")), s.foreignThisMonth());
+        assertEquals(1, s.unknownAmountPayments());
+    }
+
+    @Test
+    void countsActiveAndCancellingSubscriptionsAndMonthlyEquivalent() {
+        DashboardService.Summary s = summary(Map.of());
+
+        // 이용 중: Netflix, KT, YouTube Premium, 배민클럽, Claude / 해지 예정: Google One
+        assertEquals(5, s.activeCount());
+        assertEquals(1, s.cancellingCount());
+        // 원화 구독의 월 환산 금액 합계(금액 모르는 배민클럽, 외화 Claude 제외)
+        assertEquals(new BigDecimal("86900"), s.monthlyEquivalent());
+    }
+
+    @Test
+    void upcomingPaymentsWithinThirtyDaysSortedByDate() {
+        List<DashboardService.Upcoming> upcoming = summary(Map.of()).upcoming();
+
+        assertEquals(List.of("KT", "Netflix", "Claude", "배민클럽", "YouTube Premium"),
+                upcoming.stream().map(DashboardService.Upcoming::name).toList());
+        assertEquals(LocalDate.of(2026, 10, 25), upcoming.get(0).date());
+        assertTrue(upcoming.get(0).estimated());
+        assertEquals("MONTHLY", upcoming.get(0).cycle());
+    }
+
+    @Test
+    void userEnteredAmountFillsReceiptsWithoutAmount() {
+        DashboardService.Summary s = summary(Map.of("배민클럽", new BigDecimal("3990")));
+
+        assertEquals(0, s.unknownAmountPayments());
+        assertEquals(new BigDecimal("38290"), s.paidThisMonth());
+        assertEquals(new BigDecimal("75990"), s.lastMonth());
+    }
+
+    @Test
+    void noPaymentsLastMonthGivesNoChangeRate() {
+        DashboardService.Summary s = DashboardService.compute(List.of(), TODAY);
+        assertEquals(BigDecimal.ZERO, s.expectedThisMonth());
+        assertNull(s.changeRate());
+        assertTrue(s.upcoming().isEmpty());
+    }
+}

@@ -67,6 +67,36 @@ public class AiServiceClient {
         }
     }
 
+    public record PaymentSeries(String key, List<LocalDate> dates) {
+    }
+
+    public record PeriodicityRequest(List<PaymentSeries> series) {
+    }
+
+    // cycle: WEEKLY/MONTHLY/QUARTERLY/YEARLY, null이면 결제가 한 번뿐이거나 간격이 일정하지 않음
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Periodicity(String key, String cycle, Double intervalDays, int intervals, int matched,
+                              double regularity, LocalDate nextOn) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PeriodicityResponse(List<Periodicity> results) {
+    }
+
+    // 서비스별 결제 날짜 목록으로 결제 주기를 판별한다(입력 순서 그대로 돌려받음)
+    public List<Periodicity> periodicity(List<PaymentSeries> series) {
+        if (series.isEmpty()) {
+            return List.of();
+        }
+        try {
+            PeriodicityResponse response = restClient.post().uri("/periodicity")
+                    .body(new PeriodicityRequest(series)).retrieve().body(PeriodicityResponse.class);
+            return response == null || response.results() == null ? List.of() : response.results();
+        } catch (RestClientException e) {
+            throw new AiServiceUnavailableException(e);
+        }
+    }
+
     public ExtractResult extract(ExtractRequest request) {
         try {
             return restClient.post().uri("/extract").body(request).retrieve().body(ExtractResult.class);

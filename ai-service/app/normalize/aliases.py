@@ -53,6 +53,10 @@ SERVICES: tuple[Service, ...] = (
     Service("요기패스", "멤버십", True, ("요기패스", "yogipass")),
     Service("쿠팡", "쇼핑", False, ("coupang", "쿠팡")),
     Service("배달의민족", "배달", False, ("배달의민족", "배민", "baemin")),
+    # 앱마켓(결제 창구). 카드 명세서의 "APPLE.COM/BILL"이나 간편결제 영수증의 "Apple Services"처럼 어떤 앱의 결제인지는
+    # 적혀 있지 않아 구독으로 보지 않고, backend가 같은 금액·주기의 구독을 찾아 묶는다
+    Service("App Store", "앱마켓", False, ("appstore", "appleservices", "applecombill", "itunes")),
+    Service("Google Play", "앱마켓", False, ("googleplay",)),
     # 도서
     Service("밀리의서재", "도서", True, ("밀리의서재", "millie")),
     Service("리디", "도서", True, ("ridi", "리디")),

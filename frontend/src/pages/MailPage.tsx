@@ -30,16 +30,25 @@ type Receipt = {
   mailType: MailType | null;
 };
 
+type IgnoredMail = { sender: string | null; subject: string | null; receivedAt: string | null; reason: string };
+
 type SyncResponse = {
   provider: Provider;
+  folders: number;
+  scanned: number;
   fetched: number;
   saved: number;
   extracted: number;
   ignored: number;
   aiAvailable: boolean;
+  ignoredMails: IgnoredMail[];
 };
 
-type Status = { kind: 'idle' } | { kind: 'loading' } | { kind: 'done'; text: string } | { kind: 'error'; text: string };
+type Status =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'done'; text: string; ignoredMails: IgnoredMail[] }
+  | { kind: 'error'; text: string };
 
 const PROVIDER_LABEL: Record<Provider, string> = { GMAIL: 'Gmail', NAVER: '네이버' };
 
@@ -56,7 +65,9 @@ function splitSender(sender: string | null): { name: string; address: string | n
 }
 
 function syncMessage(res: SyncResponse) {
-  const text = `메일 ${res.fetched}건 확인, 새로 ${res.saved}건 저장, ${res.extracted}건 정보 추출했습니다.`;
+  const folders = res.folders > 1 ? `메일함 ${res.folders}개의 ` : '';
+  const scanned = res.scanned > res.fetched ? `${folders}최근 1년 메일 ${res.scanned}건 중 ` : '';
+  const text = `${scanned}영수증 후보 ${res.fetched}건 확인, 새로 ${res.saved}건 저장, ${res.extracted}건 정보 추출했습니다.`;
   const ignored = res.ignored > 0 ? ` 구독과 관련 없는 메일 ${res.ignored}건은 저장하지 않았습니다.` : '';
   return res.aiAvailable ? text + ignored : `${text} AI 서비스(8000번)가 꺼져 있어 정보 추출은 건너뛰었습니다.`;
 }
@@ -68,7 +79,30 @@ function formatAmount(amount: number, currency: string | null) {
 
 function StatusLine({ status }: { status: Status }) {
   if (status.kind === 'loading') return <p className="muted mail-status">가져오는 중...</p>;
-  if (status.kind === 'done') return <p className="mail-status mail-status-ok">{status.text}</p>;
+  if (status.kind === 'done') {
+    return (
+      <>
+        <p className="mail-status mail-status-ok">{status.text}</p>
+        {status.ignoredMails.length > 0 && (
+          // 영수증 후보였지만 '기타'로 분류돼 저장하지 않은 메일과 그 근거. 빠진 영수증이 있으면 여기서 확인한다
+          <details className="mail-ignored">
+            <summary>저장하지 않은 메일 {status.ignoredMails.length}건과 이유 보기</summary>
+            <ul>
+              {status.ignoredMails.map((m, i) => (
+                <li key={i}>
+                  <span className="mail-ignored-subject">{m.subject ?? '(제목 없음)'}</span>
+                  <span className="muted">
+                    {' '}
+                    · {splitSender(m.sender).name} · {formatDate(m.receivedAt)} · 이유: {m.reason}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </>
+    );
+  }
   if (status.kind === 'error') return <p className="error-text mail-status">{status.text}</p>;
   return null;
 }
@@ -92,7 +126,7 @@ function ImapSyncForm({ path, idPlaceholder, passwordPlaceholder, onSynced, onEr
     setStatus({ kind: 'loading' });
     try {
       const res = await apiPost<SyncResponse>(path, { username, appPassword: password });
-      setStatus({ kind: 'done', text: syncMessage(res) });
+      setStatus({ kind: 'done', text: syncMessage(res), ignoredMails: res.ignoredMails ?? [] });
       onSynced();
     } catch (e) {
       setStatus({ kind: 'error', text: onError(e) });
@@ -161,7 +195,7 @@ export default function MailPage() {
     setGmailStatus({ kind: 'loading' });
     try {
       const res = await apiPost<SyncResponse>('/api/mail/gmail/sync');
-      setGmailStatus({ kind: 'done', text: syncMessage(res) });
+      setGmailStatus({ kind: 'done', text: syncMessage(res), ignoredMails: res.ignoredMails ?? [] });
       loadReceipts();
     } catch (e) {
       setGmailStatus({ kind: 'error', text: handleError(e) });

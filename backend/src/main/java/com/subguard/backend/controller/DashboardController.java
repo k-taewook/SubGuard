@@ -1,0 +1,42 @@
+package com.subguard.backend.controller;
+
+import com.subguard.backend.ai.AiServiceUnavailableException;
+import com.subguard.backend.domain.User;
+import com.subguard.backend.service.UserService;
+import com.subguard.backend.subscription.DashboardService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.core.user.OAuth2User;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
+
+// 대시보드 숫자(이번 달 구독 지출·구독 개수·전월 대비 변화·다가오는 결제)
+@RestController
+@RequestMapping("/api/dashboard")
+public class DashboardController {
+
+    private final UserService userService;
+    private final DashboardService dashboardService;
+
+    public DashboardController(UserService userService, DashboardService dashboardService) {
+        this.userService = userService;
+        this.dashboardService = dashboardService;
+    }
+
+    @GetMapping("/summary")
+    public DashboardService.Summary summary(Authentication authentication) {
+        User user = userService.current((OAuth2User) authentication.getPrincipal());
+        return dashboardService.summary(user);
+    }
+
+    @ExceptionHandler(AiServiceUnavailableException.class)
+    public ResponseEntity<Map<String, String>> handleUnavailable(AiServiceUnavailableException e) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(Map.of("message", "구독 계산에 AI 서비스가 필요합니다. ai-service(8000번)가 실행 중인지 확인하세요."));
+    }
+}

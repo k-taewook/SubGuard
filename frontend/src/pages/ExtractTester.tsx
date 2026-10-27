@@ -49,6 +49,12 @@ const SAMPLES: Sample[] = [
     subject: 'Google One 구독을 유지하려면 예정된 가격 변경에 동의해주세요',
     body: 'Google One 정기 구독을 계속 이용하려면 2026년 10월 2일부터 요금이 ₩0에서 ₩29,000/월로 변경되는 데 동의하셔야 합니다.',
   },
+  {
+    label: '카카오페이 결제',
+    sender: '카카오페이 <noreply@kakaopay.com>',
+    subject: '[카카오페이] 결제가 완료되었어요.',
+    body: '결제 내역\n구매처 Google\n상품명 YouTube Premium\n결제일시 2026.10.15 12:34\n결제금액 14,900원\n결제수단 카카오페이머니',
+  },
 ];
 
 const MAIL_TYPE_LABEL = { PAID: '결제 완료', SCHEDULED: '결제 예고', CANCELLED: '해지', OTHER: '기타' } as const;
@@ -59,6 +65,7 @@ const SOURCE_LABEL: Record<string, string> = {
   sender: '발신자 이름',
   ner: 'NER 모델',
   body: '본문 상품명',
+  field: '본문 항목(구매처·상품명)',
   rule: '규칙(정규식)',
   received: '메일 수신일',
 };

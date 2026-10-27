@@ -81,9 +81,9 @@ public class GmailService {
         if (message.payload() != null && message.payload().headers() != null) {
             for (Header header : message.payload().headers()) {
                 if ("From".equalsIgnoreCase(header.name())) {
-                    sender = header.value();
+                    sender = MailHeaders.sender(header.value());
                 } else if ("Subject".equalsIgnoreCase(header.name())) {
-                    subject = header.value();
+                    subject = MailHeaders.subject(header.value());
                 }
             }
         }

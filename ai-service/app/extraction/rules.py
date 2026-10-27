@@ -156,10 +156,14 @@ def best_date(dates: list[DateMatch], kind: str) -> DateMatch | None:
 
 
 # 메일 종류: 이미 끝난 결제(PAID)인지, 앞으로의 결제를 알리는 예고(SCHEDULED)인지 구분한다
+# "정기 결제 확인", "멤버십 갱신 확인", "갱신되었습니다"처럼 자동 갱신(결제)이 끝났다고 알리는 말도 결제 완료로 본다.
+# "결제 확인이 필요합니다"처럼 확인을 요청하는 말은 빼고, 본문의 "자동 갱신"(예고 신호)보다 먼저 본다
 _PAID_SIGNALS = re.compile(
     r"(결제가?\s?완료|결제\s?되었|결제됐|승인\s?(되었|완료)|청구\s?되었|영수증|결제\s?내역|구매해\s?주셔서|"
+    r"결제\s?확인(?!\s?(이|을|를)?\s?(필요|부탁|해\s?주))|(갱신|연장)\s?(확인|완료)|(갱신|연장)\s?(되었|됐)|"
     r"receipt|payment\s?(received|successful|confirmed)|thanks?\s?(you\s?)?for\s?your\s?(payment|purchase|order)|"
-    r"you('ve|\s?have)\s?been\s?charged|amount\s?paid|order\s?confirmation)",
+    r"you('ve|\s?have)\s?been\s?charged|amount\s?paid|order\s?confirmation|"
+    r"renewal\s?(confirmation|confirmed|successful)|(has\s?been|was)\s?(successfully\s?)?renewed)",
     re.IGNORECASE)
 # 이 신호가 있으면 완료 신호가 함께 있어도 예고로 본다
 _SCHEDULED_STRONG = re.compile(
@@ -206,10 +210,34 @@ _PROMO = re.compile(
 
 _AD_TAG = re.compile(r"(\(광고\)|\[광고\]|\(AD\)|\[AD\])", re.IGNORECASE)
 
+# 계정·개인정보 안내(휴면 전환, 개인정보 이용내역, 로그인·비밀번호). 결제도 해지도 아니다.
+# 휴면 안내에는 "휴면 계정으로 전환되면 … 멤버십이 해지됩니다" 같은 문장이 있어도 실제로 해지된 것이 아니다
+_ACCOUNT_NOTICE = re.compile(
+    r"(휴면|장기\s?미\s?(사용|이용|접속)|dormant|inactive\s?account|개인정보\s?(이용|처리)\s?(내역|방침)|"
+    r"로그인\s?(알림|시도)|비밀번호|인증\s?번호|verification\s?code|password)",
+    re.IGNORECASE)
+# "전환되면", "업데이트하지 않으면", "해지 시", "~할 경우", "if"처럼 조건을 다는 말. 같은 문장 안에서 해지 문구 앞에 있으면
+# 앞으로 그럴 수 있다는 안내일 뿐 해지된 것이 아니다
+_CONDITION = re.compile(r"(되면|하면|않으면|않으실|않을|경우|\s시[\s,]|if\s|unless\s|otherwise)", re.IGNORECASE)
+_SENTENCE_END = re.compile(r"[.!?\n]")
+
+
+def _actual(pattern: re.Pattern, text: str) -> re.Match | None:
+    """조건을 단 문장 속 문구는 건너뛰고, 실제로 일어난 일을 말하는 첫 문구를 찾는다."""
+    for m in pattern.finditer(text):
+        ends = list(_SENTENCE_END.finditer(text, 0, m.start()))
+        sentence_start = ends[-1].end() if ends else 0
+        if not _CONDITION.search(text[sentence_start:m.start()]):
+            return m
+    return None
+
 
 def classify(subject: str, text: str, best_amount: AmountMatch | None) -> tuple[str, str | None]:
     """메일 종류와 근거 문구. 금액만 있다고 결제로 보지 않고, 결제를 확인하는 말이 있어야 결제 완료로 본다."""
-    cancelled = _CANCELLED.search(text)
+    account = _ACCOUNT_NOTICE.search(subject)
+    if account and not _PAID_SIGNALS.search(subject):
+        return "OTHER", "계정·개인정보 안내: " + account.group(0)
+    cancelled = _actual(_CANCELLED, text)
     if cancelled:
         return "CANCELLED", cancelled.group(0)
     refund = _REFUND.search(text)

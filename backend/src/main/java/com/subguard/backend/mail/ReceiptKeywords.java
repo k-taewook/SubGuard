@@ -25,11 +25,18 @@ public final class ReceiptKeywords {
             "trial", "cancel", "expire", "expiring", "expired", "upgrade", "downgrade", "price", "pricing",
             "declined", "failed");
 
-    // 제목에 위 키워드가 없어도 가져올 구독·결제 발신 주소("Google AI Pro 체험판이 종료되었습니다" 같은 메일).
-    // '@'가 있으면 정확한 주소, 없으면 도메인. 광고 메일이 많은 쇼핑몰 도메인은 넣지 않는다
+    // 제목에 위 키워드가 없어도 가져올 구독·결제 발신 주소. 회사마다 제목을 제각각 쓰므로("아쉽지만 작별 인사를 드립니다"(해지),
+    // "Google AI Pro 체험판이 종료되었습니다") 구독 서비스 회사의 메일은 제목과 무관하게 가져오고 ai-service가 분류한다(광고는 '기타'로 버림).
+    // '@'가 있으면 정확한 주소, 없으면 도메인(하위 도메인 포함). 구글·애플처럼 다른 메일이 많은 회사는 결제 주소만,
+    // 광고 메일이 많은 쇼핑몰 도메인은 넣지 않는다
     static final List<String> SENDERS = List.of(
             "googleone-noreply@google.com", "googleplay-noreply@google.com", "payments-noreply@google.com",
-            "no_reply@email.apple.com", "info@account.netflix.com", "no-reply@spotify.com", "noreply@tm.openai.com");
+            "no_reply@email.apple.com",
+            // 영상·음악·AI·생산성 구독 서비스(ai-service 서비스 사전 aliases.py와 맞춘다)
+            "netflix.com", "disneyplus.com", "tving.com", "wavve.com", "watcha.com", "laftel.net", "spotify.com",
+            "openai.com", "anthropic.com", "midjourney.com", "notion.so", "dropbox.com", "millie.co.kr",
+            // 간편결제 영수증("[카카오페이] 결제가 완료되었어요."). 제목 인코딩이 깨져 키워드를 못 찾아도 가져온다
+            "no-reply@kakaopaycorp.net", "no-reply@kakaopaycorp.com");
 
     private ReceiptKeywords() {
     }

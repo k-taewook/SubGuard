@@ -18,9 +18,26 @@ _GENERIC_SENDER = re.compile(
     re.IGNORECASE)
 # 결제를 대신 처리하는 곳(실제 서비스명은 제목·본문에 있는 경우가 많다)
 _PAYMENT_PROCESSORS = re.compile(
-    r"(google\s?(play|payments)|apple|app\s?store|itunes|paypal|stripe|네이버\s?페이|카카오\s?페이|토스|"
-    r"카드|은행|bank|card)",
+    r"(google\s?(play|payments)|apple|app\s?store|itunes|paypal|stripe|네이버\s?페이|naver\s?pay|카카오\s?페이|"
+    r"kakao\s?pay|토스|toss|페이코|payco|스마일\s?페이|smile\s?pay|ssg\s?pay|l\.?\s?pay|엘\s?페이|페이북|"
+    r"삼성\s?페이|samsung\s?pay|카드|은행|bank|card)",
     re.IGNORECASE)
+# 결제대행 영수증 본문의 항목 이름. "구매처 Google", "상품명: YouTube Premium"처럼 같은 줄에 값이 오거나
+# HTML 표가 풀리면서 값이 다음 줄로 내려온다
+_FIELD_MERCHANT = r"(구매\s?처|가맹점\s?명?|판매\s?처|판매자|사용\s?처|결제\s?처|상점\s?명?|업체\s?명|merchant|store|seller)"
+_FIELD_PRODUCT = (r"(상품\s?명|상품\s?정보|주문\s?상품|구매\s?상품|결제\s?상품|서비스\s?명|이용\s?서비스|품목|"
+                  r"item|product|description)")
+# "YouTube Premium 외 1건"의 뒷부분은 뺀다. "가맹점 정보", "가맹점 번호 123"처럼 항목 이름 뒤가 값이 아닌 줄은 건너뛴다
+_FIELD_VALUE_END = re.compile(r"\s+외\s?\d+\s?(건|개)$")
+_FIELD_NOISE = re.compile(r"^(정보|안내|내역|상세|문의|확인|번호|주문|주소|연락처|전화|사업자|대표)")
+# 앱마켓이 대신 결제한 영수증의 공통 상품 표기("App Store & Apple Music: 10.09 구입 항목", "Google Play 구매 항목").
+# 어떤 앱의 결제인지 적혀 있지 않으므로 서비스명으로 쓰지 않는다(상품명 속 'Apple Music' 글자로 오인하지 않도록)
+STORE_CATEGORY = "앱마켓"
+_STORE_GENERIC = re.compile(
+    r"((구입|구매)\s?항목|purchased?\s?items?|^(app\s?store|google\s?play|itunes)(\s?&\s?apple\s?music)?\s*$)",
+    re.IGNORECASE)
+# "- 구매처 : Google"처럼 항목 앞에 붙은 목록 기호
+_LIST_MARK = re.compile(r"^[-*•·▶▷■□○●◦※]+\s*")
 _SUBJECT_BRACKET = re.compile(r"[\[【<(]\s*([^\]】>)]{2,30}?)\s*[\]】>)]")
 _BRACKET_NOISE = re.compile(r"(광고|공지|안내|알림|영수증|결제|receipt|ad)$", re.IGNORECASE)
 # 결제대행 영수증 본문의 "YouTube Premium (YouTube) 구독" 같은 상품 줄
@@ -126,23 +143,89 @@ def _item_above_amount(text: str, amount_start: int) -> str | None:
     return f"{app} {item}"
 
 
+def _field(body_text: str, label: str) -> str | None:
+    """결제대행 영수증 본문에서 항목 값을 찾는다. 줄 맨 앞의 항목 이름만 보고(안내 문장 속 낱말은 무시), 값이 없으면 다음 줄을 쓴다."""
+    lines = body_text.splitlines()
+    pattern = re.compile(rf"^{label}(?![A-Za-z])\s*[:：]?\s*(.*)$", re.IGNORECASE)
+    for i, line in enumerate(lines):
+        m = pattern.match(_LIST_MARK.sub("", line.strip()))
+        if not m:
+            continue
+        value = m.group(2).strip() or (_LIST_MARK.sub("", lines[i + 1].strip()) if i + 1 < len(lines) else "")
+        value = _FIELD_VALUE_END.sub("", value).strip(" :：")
+        if (not value or len(value) > 60 or not _HAS_LETTER.search(value) or _FIELD_NOISE.match(value)
+                or _MONEY.search(value) or _DATE_LIKE.search(value) or _SENTENCE.search(value)):
+            continue
+        return value
+    return None
+
+
+def _store_name(merchant: str | None, product: str | None) -> str | None:
+    """구매처가 앱마켓(Apple Services, Google Play)이거나 상품명이 앱마켓 공통 표기면 앱마켓 이름(App Store / Google Play)."""
+    if merchant:
+        service = match_dictionary(to_key(merchant))
+        if service and service.category == STORE_CATEGORY:
+            return service.name
+    if product and _STORE_GENERIC.search(product):
+        hint = f"{merchant or ''} {product}".lower()
+        return "Google Play" if "google" in hint else "App Store"
+    return None
+
+
+def _field_candidates(body_text: str) -> list[tuple[float, str, str]]:
+    """구매처·상품명 항목. 상품명이 사전의 서비스면 가장 믿을 만하고(구매처 Google / 상품명 YouTube Premium),
+    그다음이 사전에 있는 구매처, 사전에 없으면 구매처를 상품명보다 먼저 쓴다(동네헬스장 / 월회원권)."""
+    candidates: list[tuple[float, str, str]] = []
+    product = _field(body_text, _FIELD_PRODUCT)
+    merchant = _field(body_text, _FIELD_MERCHANT)
+    store = _store_name(merchant, product)
+    if store:
+        # 앱마켓 대리 결제: 상품명이 구체적이면(Youtube Subscription) 그 서비스, 공통 표기면 앱마켓 이름.
+        # 어떤 앱의 결제인지는 backend가 같은 금액·주기의 구독을 찾아 묶는다
+        service = match_dictionary(to_key(product)) if product and not _STORE_GENERIC.search(product) else None
+        if service and service.category != STORE_CATEGORY:
+            candidates.append((3.8, service.name, "field"))
+        candidates.append((3.75, store, "field"))
+        return candidates
+    if merchant and _PAYMENT_PROCESSORS.fullmatch(merchant):
+        merchant = None
+    if product:
+        service = match_dictionary(to_key(product))
+        if service:
+            candidates.append((3.8, service.name, "field"))
+    if merchant:
+        service = match_dictionary(to_key(merchant))
+        candidates.append((3.7, service.name, "field") if service else (3.4, merchant, "field"))
+    if product:
+        candidates.append((3.1, _NAME_SUFFIX.sub("", product) or product, "field"))
+    return candidates
+
+
 def _merchant_candidates(sender: str | None, subject: str, body_text: str, ner_entities: list[Entity],
                          subject_len: int, amount_start: int | None, text: str) -> list[tuple[float, str, str]]:
     candidates: list[tuple[float, str, str]] = []
+    processor_bracket = False
     for m in _SUBJECT_BRACKET.finditer(subject):
         name = m.group(1).strip()
         # "(2026. 9. 5.)"처럼 글자가 없는 괄호는 날짜·번호라 건너뛴다
         if _HAS_LETTER.search(name) and not _BRACKET_NOISE.search(name):
-            candidates.append((4.0, name, "subject"))
+            # "[카카오페이] 결제가 완료되었어요."처럼 괄호가 결제대행이면 실제 서비스명은 본문에 있다
+            if _PAYMENT_PROCESSORS.search(name):
+                processor_bracket = True
+                candidates.append((1.0, name, "subject"))
+            else:
+                candidates.append((4.0, name, "subject"))
 
     name, address = _sender_name(sender)
-    processor = bool(name and _PAYMENT_PROCESSORS.search(name))
+    processor = processor_bracket or bool(name and _PAYMENT_PROCESSORS.search(name))
     if name and not _GENERIC_SENDER.match(name):
         candidates.append((1.0 if processor else 3.0, name, "sender"))
     if processor or not name or _GENERIC_SENDER.match(name):
+        candidates += _field_candidates(body_text)
         # 결제대행 메일 제목에 알려진 서비스명이 있으면 그것을 쓴다("Google One 정기 결제가 취소됩니다" → Google One)
         service = match_dictionary(to_key(subject))
-        if service:
+        # "Google Play 주문 영수증"의 Google Play는 결제 창구일 뿐이라 서비스명으로 쓰지 않는다(본문의 상품 줄을 따름)
+        if service and service.category != STORE_CATEGORY:
             candidates.append((3.6, service.name, "service"))
         # 결제대행·알림 계정이 보낸 메일은 본문의 상품 줄이 실제 서비스명인 경우가 많다
         item = _item_above_amount(text, amount_start) if amount_start is not None else None

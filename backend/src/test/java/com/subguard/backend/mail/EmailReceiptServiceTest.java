@@ -52,7 +52,7 @@ class EmailReceiptServiceTest {
 
         EmailReceiptService.SaveResult result = service.saveNew(user, EmailReceipt.Provider.GMAIL, List.of(mail("a")));
 
-        assertEquals(new EmailReceiptService.SaveResult(1, 1, 0, true), result);
+        assertEquals(new EmailReceiptService.SaveResult(1, 1, 0, true, List.of()), result);
         ArgumentCaptor<EmailReceipt> saved = ArgumentCaptor.forClass(EmailReceipt.class);
         verify(repository).save(saved.capture());
         assertEquals("Netflix", saved.getValue().getMerchant());
@@ -67,7 +67,7 @@ class EmailReceiptServiceTest {
         notExtracted.setExternalId("old");
         EmailReceipt extracted = new EmailReceipt();
         extracted.setExternalId("done");
-        extracted.setExtractedAt(Instant.now());
+        extracted.setExtractedAt(EmailReceiptService.RULES_UPDATED_AT.plusSeconds(60));
         extracted.setMailType("PAID");
         when(repository.findByUserIdAndProviderAndExternalId(eq(1L), any(), eq("old"))).thenReturn(Optional.of(notExtracted));
         when(repository.findByUserIdAndProviderAndExternalId(eq(1L), any(), eq("done"))).thenReturn(Optional.of(extracted));
@@ -77,7 +77,7 @@ class EmailReceiptServiceTest {
                 service.saveNew(user, EmailReceipt.Provider.NAVER, List.of(mail("old"), mail("done")));
 
         // 새로 저장한 메일은 없고, 추출 전이던 메일 하나만 추출 결과가 채워진다
-        assertEquals(new EmailReceiptService.SaveResult(0, 1, 0, true), result);
+        assertEquals(new EmailReceiptService.SaveResult(0, 1, 0, true, List.of()), result);
         verify(repository).save(notExtracted);
         verify(repository, never()).save(extracted);
         verify(ai, times(1)).extract(any());
@@ -99,7 +99,7 @@ class EmailReceiptServiceTest {
 
         EmailReceiptService.SaveResult result = service.saveNew(user, EmailReceipt.Provider.GMAIL, List.of(mail("notice")));
 
-        assertEquals(new EmailReceiptService.SaveResult(0, 1, 0, true), result);
+        assertEquals(new EmailReceiptService.SaveResult(0, 1, 0, true, List.of()), result);
         verify(repository).save(old);
         assertEquals("SCHEDULED", old.getMailType());
         assertNull(old.getBilledOn());
@@ -114,7 +114,9 @@ class EmailReceiptServiceTest {
 
         EmailReceiptService.SaveResult result = service.saveNew(user, EmailReceipt.Provider.GMAIL, List.of(mail("ad")));
 
-        assertEquals(new EmailReceiptService.SaveResult(0, 0, 1, true), result);
+        assertEquals(1, result.ignored());
+        assertEquals(List.of(new EmailReceiptService.IgnoredMail("Netflix <info@netflix.com>", "[Netflix] 결제 영수증",
+                Instant.parse("2026-09-15T01:00:00Z"), "결제·구독 관련 문구 없음")), result.ignoredMails());
         verify(repository, never()).save(any());
     }
 
@@ -126,9 +128,62 @@ class EmailReceiptServiceTest {
         EmailReceiptService.SaveResult result =
                 service.saveNew(user, EmailReceipt.Provider.GMAIL, List.of(mail("a"), mail("b")));
 
-        assertEquals(new EmailReceiptService.SaveResult(2, 0, 0, false), result);
+        assertEquals(new EmailReceiptService.SaveResult(2, 0, 0, false, List.of()), result);
         verify(repository, times(2)).save(any());
         // 한 번 실패하면 남은 메일은 AI 호출 없이 저장만 한다
         verify(ai, times(1)).extract(any());
+    }
+
+    @Test
+    void reExtractsMailExtractedBeforeRulesChangedAndFixesBrokenSender() {
+        // 예전 규칙으로 가맹점이 카드사(농협)로, 발신자는 인코딩된 그대로 저장된 카카오페이 영수증
+        EmailReceipt kakao = new EmailReceipt();
+        kakao.setExternalId("kakao");
+        kakao.setExtractedAt(EmailReceiptService.RULES_UPDATED_AT.minusSeconds(60));
+        kakao.setMailType("PAID");
+        kakao.setMerchant("농협");
+        kakao.setSender("\"\\\"=?utf-8?B?7Lm07Lm07Jik7Y6Y7J20?=\\\"\" <no-reply@kakaopaycorp.net>");
+        EmailReceipt fresh = new EmailReceipt();
+        fresh.setExternalId("fresh");
+        fresh.setExtractedAt(EmailReceiptService.RULES_UPDATED_AT.plusSeconds(60));
+        fresh.setMailType("PAID");
+        when(repository.findByUserIdAndProviderAndExternalId(eq(1L), any(), eq("kakao"))).thenReturn(Optional.of(kakao));
+        when(repository.findByUserIdAndProviderAndExternalId(eq(1L), any(), eq("fresh"))).thenReturn(Optional.of(fresh));
+        when(ai.extract(any())).thenReturn(new AiServiceClient.ExtractResult(
+                "YouTube Premium", "field", new BigDecimal("14900"), "KRW", LocalDate.of(2026, 9, 23), "rule", null,
+                "PAID", "결제가 완료", "", List.of(), true));
+        EmailReceiptService.CollectedMail mail = new EmailReceiptService.CollectedMail("kakao",
+                "카카오페이 <no-reply@kakaopaycorp.net>", "[카카오페이] 결제가 완료되었어요.", null,
+                Instant.parse("2026-09-23T05:28:15Z"), "구매처 Google");
+
+        EmailReceiptService.SaveResult result =
+                service.saveNew(user, EmailReceipt.Provider.NAVER, List.of(mail, mail("fresh")));
+
+        // 규칙이 바뀐 뒤 추출한 메일은 건너뛴다
+        assertEquals(new EmailReceiptService.SaveResult(0, 1, 0, true, List.of()), result);
+        verify(ai, times(1)).extract(any());
+        assertEquals("YouTube Premium", kakao.getMerchant());
+        assertEquals("카카오페이 <no-reply@kakaopaycorp.net>", kakao.getSender());
+        verify(repository).save(kakao);
+        verify(repository, never()).save(fresh);
+    }
+
+    @Test
+    void mailMovedToAnotherFolderIsRecognizedByReceivedTimeAndSubject() {
+        // 받은메일함(ID 777:10)에서 저장한 메일을 사용자가 다른 메일함으로 옮겨 ID가 바뀐 경우
+        EmailReceipt saved = new EmailReceipt();
+        saved.setExternalId("777:10");
+        saved.setExtractedAt(EmailReceiptService.RULES_UPDATED_AT.plusSeconds(60));
+        saved.setMailType("PAID");
+        when(repository.findByUserIdAndProviderAndExternalId(eq(1L), any(), eq("결제/888:5"))).thenReturn(Optional.empty());
+        when(repository.findFirstByUserIdAndProviderAndReceivedAtAndSubject(eq(1L), any(),
+                eq(Instant.parse("2026-09-15T01:00:00Z")), eq("[Netflix] 결제 영수증"))).thenReturn(Optional.of(saved));
+
+        EmailReceiptService.SaveResult result =
+                service.saveNew(user, EmailReceipt.Provider.NAVER, List.of(mail("결제/888:5")));
+
+        assertEquals(new EmailReceiptService.SaveResult(0, 0, 0, true, List.of()), result);
+        verify(repository, never()).save(any());
+        verify(ai, never()).extract(any());
     }
 }

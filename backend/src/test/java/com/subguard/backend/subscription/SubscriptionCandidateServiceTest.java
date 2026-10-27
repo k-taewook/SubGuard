@@ -49,8 +49,36 @@ class SubscriptionCandidateServiceTest {
         return result.candidates().stream().filter(c -> c.name().equals(name)).findFirst().orElse(null);
     }
 
+    // ai-service /periodicity를 흉내 낸 것: 결제 간격 중앙값이 26~35일이고 간격이 모두 그 안이면 매월, 350~380일이면 매년
+    static List<AiServiceClient.Periodicity> fakePeriodicity(List<AiServiceClient.PaymentSeries> series) {
+        List<AiServiceClient.Periodicity> results = new ArrayList<>();
+        for (AiServiceClient.PaymentSeries s : series) {
+            List<LocalDate> days = s.dates().stream().distinct().sorted().toList();
+            List<Long> gaps = new ArrayList<>();
+            for (int i = 1; i < days.size(); i++) {
+                gaps.add(java.time.temporal.ChronoUnit.DAYS.between(days.get(i - 1), days.get(i)));
+            }
+            List<Long> sorted = gaps.stream().sorted().toList();
+            double median = sorted.size() % 2 == 1 ? sorted.get(sorted.size() / 2)
+                    : (sorted.get(sorted.size() / 2 - 1) + sorted.get(sorted.size() / 2)) / 2.0;
+            String cycle = null;
+            if (gaps.stream().allMatch(g -> g >= 26 && g <= 35)) {
+                cycle = "MONTHLY";
+            } else if (gaps.stream().allMatch(g -> g >= 350 && g <= 380)) {
+                cycle = "YEARLY";
+            }
+            LocalDate last = days.get(days.size() - 1);
+            results.add(new AiServiceClient.Periodicity(s.key(), cycle, median, gaps.size(),
+                    cycle == null ? 0 : gaps.size(), cycle == null ? 0 : 1,
+                    cycle == null ? null : "YEARLY".equals(cycle) ? last.plusYears(1) : last.plusMonths(1)));
+        }
+        return results;
+    }
+
+    static final SubscriptionCandidateService.PeriodicityDetector FAKE = SubscriptionCandidateServiceTest::fakePeriodicity;
+
     private static SubscriptionCandidateService.Result run(List<Evidence> evidence, LocalDate today) {
-        return SubscriptionCandidateService.compute(new ArrayList<>(evidence), NORMALIZED, today);
+        return SubscriptionCandidateService.compute(new ArrayList<>(evidence), NORMALIZED, today, FAKE);
     }
 
     private static final List<Evidence> EVIDENCE = List.of(
@@ -200,21 +228,22 @@ class SubscriptionCandidateServiceTest {
     void monthlyReceiptsWithoutAmountAreStillCandidates() {
         Map<String, AiServiceClient.NormalizedName> normalized = Map.of(
                 "배민클럽", dict("배민클럽", "배민클럽", "멤버십"));
-        Candidate baemin = find(SubscriptionCandidateService.compute(BAEMIN_NO_AMOUNT, normalized, TODAY), "배민클럽");
+        Candidate baemin = find(SubscriptionCandidateService.compute(BAEMIN_NO_AMOUNT, normalized, TODAY, FAKE), "배민클럽");
 
         assertNotNull(baemin);
         assertNull(baemin.amount());
         assertFalse(baemin.amountEdited());
         assertEquals(3, baemin.paymentCount());
-        assertTrue(baemin.reasons().contains("매달 같은 날(±1일) 결제"));
+        assertEquals("MONTHLY", baemin.cycle());
+        assertTrue(baemin.reasons().contains("매월 결제 주기 (간격 약 31일, 2번 중 2번 일치)"));
         assertEquals(LocalDate.of(2026, 10, 12), baemin.nextBillingOn());
     }
 
     @Test
     void unknownServiceBilledOnSameDayEveryMonthBecomesCandidate() {
-        // 사전에 없는 이름이라도 2개월 연속 같은 날 결제면 후보(20 + 20)
+        // 사전에 없는 이름이라도 한 달 간격으로 같은 금액이 두 번 결제되면 후보(주기 40 + 같은 금액 10)
         List<Evidence> evidence = List.of(csv("동네헬스장", "2026-08-05", "50000"), csv("동네헬스장", "2026-09-05", "50000"));
-        Candidate gym = find(SubscriptionCandidateService.compute(evidence, Map.of(), TODAY), "동네헬스장");
+        Candidate gym = find(SubscriptionCandidateService.compute(evidence, Map.of(), TODAY, FAKE), "동네헬스장");
         assertNotNull(gym);
         assertEquals(50, gym.confidence());
     }
@@ -224,7 +253,7 @@ class SubscriptionCandidateServiceTest {
         Map<String, AiServiceClient.NormalizedName> normalized = Map.of(
                 "배민클럽", dict("배민클럽", "배민클럽", "멤버십"));
         Candidate baemin = find(SubscriptionCandidateService.compute(BAEMIN_NO_AMOUNT, normalized, TODAY,
-                Map.of("배민클럽", new BigDecimal("3990"))), "배민클럽");
+                Map.of("배민클럽", new BigDecimal("3990")), Map.of(), FAKE), "배민클럽");
 
         assertEquals(new BigDecimal("3990"), baemin.amount());
         assertEquals("KRW", baemin.currency());
@@ -235,7 +264,7 @@ class SubscriptionCandidateServiceTest {
     void hiddenCandidateMovesToHiddenListUntilNewPaymentArrives() {
         // 9/25에 숨김 → KT의 마지막 결제(8/25)는 숨기기 전이라 숨김 목록으로
         SubscriptionCandidateService.Result hidden = SubscriptionCandidateService.compute(new ArrayList<>(EVIDENCE),
-                NORMALIZED, TODAY, Map.of(), Map.of("KT", LocalDate.of(2026, 9, 25)));
+                NORMALIZED, TODAY, Map.of(), Map.of("KT", LocalDate.of(2026, 9, 25)), FAKE);
         assertNull(find(hidden, "KT"));
         assertEquals("KT", hidden.hidden().get(0).name());
 
@@ -243,7 +272,7 @@ class SubscriptionCandidateServiceTest {
         List<Evidence> later = new ArrayList<>(EVIDENCE);
         later.add(csv("KT통신요금", "2026-10-25", "55000"));
         SubscriptionCandidateService.Result again = SubscriptionCandidateService.compute(later,
-                NORMALIZED, LocalDate.of(2026, 10, 26), Map.of(), Map.of("KT", LocalDate.of(2026, 9, 25)));
+                NORMALIZED, LocalDate.of(2026, 10, 26), Map.of(), Map.of("KT", LocalDate.of(2026, 9, 25)), FAKE);
         assertNotNull(find(again, "KT"));
         assertTrue(again.hidden().isEmpty());
     }
@@ -265,5 +294,145 @@ class SubscriptionCandidateServiceTest {
                 .filter(r -> r.raw().equals("스타벅스 강남점")).findFirst().orElseThrow();
         assertEquals("스타벅스", row.normalized());
         assertEquals("similarity", row.method());
+    }
+
+    @Test
+    void periodicityIsAskedOnceWithDistinctPaymentDatesOfGroupsWithTwoOrMorePayments() {
+        List<List<AiServiceClient.PaymentSeries>> calls = new ArrayList<>();
+        SubscriptionCandidateService.compute(new ArrayList<>(EVIDENCE), NORMALIZED, TODAY, series -> {
+            calls.add(series);
+            return fakePeriodicity(series);
+        });
+
+        assertEquals(1, calls.size());
+        Map<String, List<LocalDate>> byKey = new java.util.HashMap<>();
+        calls.get(0).forEach(s -> byKey.put(s.key(), s.dates()));
+        // 스타벅스는 같은 날 같은 금액 두 줄이라 한 번으로 세져 주기 판별 대상이 아니다. Google One은 결제 없음
+        assertEquals(java.util.Set.of("Netflix", "KT"), byKey.keySet());
+        // Netflix 9/3은 메일과 CSV에 모두 있지만 한 번만 보낸다
+        assertEquals(List.of(LocalDate.of(2026, 9, 3), LocalDate.of(2026, 8, 3), LocalDate.of(2026, 7, 3)),
+                byKey.get("Netflix"));
+    }
+
+    @Test
+    void regularIntervalWithChangingAmountsIsNotEnoughForUnknownMerchant() {
+        // 사전에 없는 가게에 한 달 간격으로 갔지만 금액이 매번 다르면 구독으로 보지 않는다(주기 20점만)
+        List<Evidence> evidence = List.of(csv("동네마트", "2026-07-10", "32000"), csv("동네마트", "2026-08-10", "18500"),
+                csv("동네마트", "2026-09-09", "41200"));
+        SubscriptionCandidateService.Result result = SubscriptionCandidateService.compute(evidence, Map.of(), TODAY, FAKE);
+        assertNull(find(result, "동네마트"));
+    }
+
+    @Test
+    void yearlyCycleMovesNextBillingByYearAndSplitsAmountIntoMonths() {
+        List<Evidence> evidence = List.of(csv("어도비", "2024-09-15", "120000"), csv("어도비", "2025-09-15", "120000"));
+        Candidate adobe = find(SubscriptionCandidateService.compute(evidence, Map.of(), TODAY, FAKE), "어도비");
+
+        assertEquals("YEARLY", adobe.cycle());
+        // 예측한 2026-09-15가 이미 지나 1년 미룬다
+        assertEquals(LocalDate.of(2027, 9, 15), adobe.nextBillingOn());
+        assertTrue(adobe.nextBillingEstimated());
+        assertEquals(new BigDecimal("10000"), adobe.monthlyAmount());
+        assertEquals(50, adobe.confidence());
+    }
+
+    @Test
+    void paymentsListCountsSamePaymentOnceNewestFirst() {
+        Candidate netflix = find(run(EVIDENCE, TODAY), "Netflix");
+        assertEquals(3, netflix.payments().size());
+        assertEquals(LocalDate.of(2026, 9, 3), netflix.payments().get(0).date());
+        assertEquals("MONTHLY", netflix.cycle());
+        assertEquals(new BigDecimal("17000.00"), netflix.monthlyAmount().setScale(2));
+    }
+
+    @Test
+    void renewalReceiptThenCancellationMailShowsCancelledWithPaidAmount() {
+        // 디즈니+: 9/2 정기 결제 확인(9,900원, 다음 결제 10/2) → 9/29 해지 메일(10/2에 이용 종료)
+        Map<String, AiServiceClient.NormalizedName> normalized = Map.of("Disney+", dict("Disney+", "Disney+", "영상"));
+        List<Evidence> evidence = List.of(
+                mail("Disney+", Kind.PAID, "9900", "2026-09-02", "2026-10-02"),
+                mail("Disney+", Kind.CANCELLED, null, null, "2026-10-02"));
+        Candidate disney = find(SubscriptionCandidateService.compute(evidence, normalized, LocalDate.of(2026, 10, 27), FAKE),
+                "Disney+");
+
+        assertEquals(Status.CANCELLED, disney.status());
+        assertEquals(LocalDate.of(2026, 10, 2), disney.cancelledOn());
+        assertEquals(new BigDecimal("9900"), disney.amount());
+        assertNull(disney.nextBillingOn());
+    }
+
+    private static AiServiceClient.NormalizedName store(String raw) {
+        return new AiServiceClient.NormalizedName(raw, "App Store", "앱마켓", false, "dictionary");
+    }
+
+    private static final Map<String, AiServiceClient.NormalizedName> WITH_STORE = Map.of(
+            "카카오톡 톡클라우드", dict("카카오톡 톡클라우드", "카카오톡 톡클라우드", "클라우드"),
+            "Apple Music", dict("Apple Music", "Apple Music", "음악"),
+            "동네헬스장", new AiServiceClient.NormalizedName("동네헬스장", "동네헬스장", null, false, "cleaned"),
+            "App Store", store("App Store"));
+
+    // 첫 결제는 Apple 영수증(톡클라우드), 다음 달부터는 카카오페이 영수증("App Store & Apple Music: 구입 항목")
+    private static final List<Evidence> APPLE_THEN_KAKAOPAY = List.of(
+            mail("카카오톡 톡클라우드", Kind.PAID, "2900", "2026-09-09", null),
+            mail("App Store", Kind.PAID, "2900", "2026-10-09", null),
+            mail("App Store", Kind.PAID, "2900", "2026-11-09", null));
+
+    @Test
+    void appStorePaymentsContinuingTheOnlySameAmountSubscriptionAreMergedIntoIt() {
+        SubscriptionCandidateService.Result result = SubscriptionCandidateService.compute(
+                new ArrayList<>(APPLE_THEN_KAKAOPAY), WITH_STORE, LocalDate.of(2026, 11, 20), FAKE);
+
+        assertNull(find(result, "App Store"));
+        Candidate talk = find(result, "카카오톡 톡클라우드");
+        assertEquals(3, talk.paymentCount());
+        assertEquals("클라우드", talk.category());
+        assertEquals("MONTHLY", talk.cycle());
+        assertTrue(talk.reasons().contains("앱마켓(App Store·Google Play) 결제를 같은 금액·주기의 이 구독으로 연결"));
+        assertEquals("payment", result.normalization().stream().filter(r -> r.raw().equals("App Store"))
+                .findFirst().orElseThrow().method());
+    }
+
+    @Test
+    void appStorePaymentsStayUnknownWhenTwoSubscriptionsCouldMatch() {
+        // 같은 금액(2,900원)·같은 주기의 사전 구독이 둘이면 어느 쪽인지 알 수 없어 합치지 않는다
+        List<Evidence> evidence = new ArrayList<>(APPLE_THEN_KAKAOPAY);
+        evidence.add(mail("Apple Music", Kind.PAID, "2900", "2026-09-08", null));
+        SubscriptionCandidateService.Result result = SubscriptionCandidateService.compute(
+                evidence, WITH_STORE, LocalDate.of(2026, 11, 20), FAKE);
+
+        Candidate store = find(result, "App Store");
+        assertNotNull(store);
+        assertEquals("앱마켓", store.category());
+        assertEquals(1, find(result, "카카오톡 톡클라우드").paymentCount());
+    }
+
+    @Test
+    void appStorePaymentsWithDifferentAmountOrNoMonthlyChainAreNotMerged() {
+        List<Evidence> otherAmount = List.of(
+                mail("카카오톡 톡클라우드", Kind.PAID, "2900", "2026-09-09", null),
+                mail("App Store", Kind.PAID, "4400", "2026-10-09", null),
+                mail("App Store", Kind.PAID, "4400", "2026-11-09", null));
+        assertNotNull(find(SubscriptionCandidateService.compute(otherAmount, WITH_STORE, LocalDate.of(2026, 11, 20), FAKE),
+                "App Store"));
+
+        // 석 달 넘게 끊겼다가 같은 금액이 다시 나오면 이어진 구독으로 보지 않는다
+        List<Evidence> gap = List.of(
+                mail("카카오톡 톡클라우드", Kind.PAID, "2900", "2026-05-09", null),
+                mail("App Store", Kind.PAID, "2900", "2026-10-09", null),
+                mail("App Store", Kind.PAID, "2900", "2026-11-09", null));
+        assertNotNull(find(SubscriptionCandidateService.compute(gap, WITH_STORE, LocalDate.of(2026, 11, 20), FAKE),
+                "App Store"));
+    }
+
+    @Test
+    void unknownLocalMerchantIsNotChainedLikeAppStore() {
+        // 사전에 없는 가게는 날짜가 이어져도 구독에 합치지 않는다(해지한 구독과 같은 금액의 다른 결제)
+        List<Evidence> evidence = List.of(
+                mail("카카오톡 톡클라우드", Kind.PAID, "2900", "2026-09-09", null),
+                csv("동네헬스장", "2026-10-09", "2900"),
+                csv("동네헬스장", "2026-11-09", "2900"));
+        SubscriptionCandidateService.Result result = SubscriptionCandidateService.compute(
+                evidence, WITH_STORE, LocalDate.of(2026, 11, 20), FAKE);
+        assertEquals("동네헬스장", normalizedOf(result, "동네헬스장"));
     }
 }
