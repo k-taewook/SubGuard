@@ -15,6 +15,19 @@ type Upcoming = {
   cycle: Cycle | null;
 };
 
+// 전월 대비 변동 근거(구독별 지난달 → 이번 달 금액과 이유)
+type ChangeReason = 'CANCELLED' | 'NEW' | 'RESUMED' | 'NOT_YET' | 'CHANGED';
+
+type ChangeItem = {
+  name: string;
+  lastMonth: number;
+  thisMonth: number;
+  diff: number;
+  reason: ChangeReason;
+  cancelledOn: string | null;
+  nextBillingOn: string | null;
+};
+
 type Summary = {
   month: string;
   paidThisMonth: number;
@@ -24,11 +37,15 @@ type Summary = {
   change: number;
   changeRate: number | null;
   foreignThisMonth: Record<string, number>;
+  convertedThisMonth: Record<string, number>;
+  exchangeRates: Record<string, number>;
+  exchangeRateDate: string | null;
   unknownAmountPayments: number;
   activeCount: number;
   cancellingCount: number;
   monthlyEquivalent: number;
   upcoming: Upcoming[];
+  changes: ChangeItem[];
 };
 
 const CYCLE_LABEL: Record<Cycle, string> = { WEEKLY: '매주', MONTHLY: '매월', QUARTERLY: '3개월마다', YEARLY: '매년' };
@@ -37,9 +54,31 @@ function won(amount: number) {
   return `${Math.round(amount).toLocaleString('ko-KR')}원`;
 }
 
-function money(amount: number | null, currency: string | null) {
+// 외화는 환율이 있으면 원화 환산 금액을 함께 쓴다("USD 22.00 (≈29,156원)")
+function money(amount: number | null, currency: string | null, rates: Record<string, number> = {}) {
   if (amount === null) return '금액 미확인';
-  return currency && currency !== 'KRW' ? `${currency} ${amount.toFixed(2)}` : won(amount);
+  if (!currency || currency === 'KRW') return won(amount);
+  const rate = rates[currency];
+  return `${currency} ${amount.toFixed(2)}${rate ? ` (≈${won(amount * rate)})` : ''}`;
+}
+
+function changeReason(c: ChangeItem) {
+  switch (c.reason) {
+    case 'CANCELLED':
+      return `구독 해지${c.cancelledOn ? ` (${c.cancelledOn} 종료)` : ''}`;
+    case 'NEW':
+      return '새 구독';
+    case 'RESUMED':
+      return '지난달에는 결제 없음';
+    case 'NOT_YET':
+      return `이번 달 결제 없음${c.nextBillingOn ? ` (다음 결제 ${c.nextBillingOn})` : ''}`;
+    default:
+      return '금액 변경';
+  }
+}
+
+function signedWon(amount: number) {
+  return `${amount > 0 ? '+' : amount < 0 ? '−' : ''}${won(Math.abs(amount))}`;
 }
 
 // 오늘 기준 며칠 남았는지(날짜 문자열은 YYYY-MM-DD)
@@ -55,6 +94,7 @@ export default function Overview() {
   const navigate = useNavigate();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showChanges, setShowChanges] = useState(false);
 
   useEffect(() => {
     apiGet<Summary>('/api/dashboard/summary')
@@ -67,6 +107,8 @@ export default function Overview() {
 
   const monthLabel = summary ? `${Number(summary.month.slice(5, 7))}월` : '이번 달';
   const foreign = Object.entries(summary?.foreignThisMonth ?? {});
+  const converted = Object.entries(summary?.convertedThisMonth ?? {});
+  const rates = summary?.exchangeRates ?? {};
   const empty = summary !== null && summary.activeCount === 0 && summary.cancellingCount === 0;
   const direction = summary === null || summary.change === 0 ? 'same' : summary.change > 0 ? 'up' : 'down';
 
@@ -85,9 +127,19 @@ export default function Overview() {
               <div className="stat-value">{won(summary.expectedThisMonth)}</div>
               <div className="stat-sub">
                 결제 완료 {won(summary.paidThisMonth)} · 남은 예정 {won(summary.remainingThisMonth)}
+                {converted.map(([currency, amount]) => ` · ${currency} ${amount.toFixed(2)} 원화 환산 포함`)}
                 {foreign.map(([currency, amount]) => ` · ${currency} ${amount.toFixed(2)} 별도`)}
                 {summary.unknownAmountPayments > 0 && ` · 금액 모름 ${summary.unknownAmountPayments}건`}
               </div>
+              {Object.keys(rates).length > 0 && (
+                <div className="stat-sub stat-rate">
+                  환율{' '}
+                  {Object.entries(rates)
+                    .map(([currency, rate]) => `1 ${currency} = ${rate.toLocaleString('ko-KR')}원`)
+                    .join(', ')}
+                  {summary.exchangeRateDate && ` (${summary.exchangeRateDate} 기준)`}
+                </div>
+              )}
             </div>
             <div className="card stat-card">
               <div className="stat-label">이용 중인 구독</div>
@@ -106,8 +158,37 @@ export default function Overview() {
                 지난달 {won(summary.lastMonth)}
                 {summary.changeRate !== null && summary.change !== 0 && ` · ${summary.changeRate > 0 ? '+' : ''}${summary.changeRate}%`}
               </div>
+              {summary.changes.length > 0 && (
+                <button type="button" className="change-toggle" onClick={() => setShowChanges(!showChanges)}>
+                  변동 근거 {summary.changes.length}건 {showChanges ? '접기 ▴' : '보기 ▾'}
+                </button>
+              )}
             </div>
           </div>
+
+          {showChanges && summary.changes.length > 0 && (
+            <div className="card overview-next">
+              <div className="card-title">전월 대비 변동 근거</div>
+              <ul className="change-list">
+                {summary.changes.map((c) => (
+                  <li key={c.name}>
+                    <div className="change-name">
+                      <strong>{c.name}</strong>
+                      <span className="muted">{changeReason(c)}</span>
+                    </div>
+                    <div className="change-flow muted">
+                      지난달 {won(c.lastMonth)} → 이번 달 {won(c.thisMonth)}
+                    </div>
+                    <div className={`change-diff stat-change-${c.diff > 0 ? 'up' : 'down'}`}>{signedWon(c.diff)}</div>
+                  </li>
+                ))}
+              </ul>
+              <p className="muted overview-hint">
+                구독마다 지난달 결제 금액과 이번 달 금액(결제 완료 + 이번 달 안에 남은 결제 예정)을 비교했습니다. 모두 더하면 전월 대비
+                금액({signedWon(summary.change)})이 됩니다.
+              </p>
+            </div>
+          )}
 
           {empty ? (
             <div className="card overview-next">
@@ -138,14 +219,14 @@ export default function Overview() {
                         </div>
                         <div className="muted">{daysLeft(u.date)}</div>
                       </div>
-                      <div className="upcoming-amount">{money(u.amount, u.currency)}</div>
+                      <div className="upcoming-amount">{money(u.amount, u.currency, rates)}</div>
                     </li>
                   ))}
                 </ul>
               )}
               <p className="muted overview-hint">
                 전체 목록과 감지 근거는 <Link to="/subscriptions">구독 목록</Link>에서 볼 수 있습니다. 이번 달 예상은 결제 완료 금액에 이번 달
-                안에 남은 결제 예정 금액을 더한 값이고, 외화 결제는 따로 표시합니다.
+                안에 남은 결제 예정 금액을 더한 값이고, 외화 결제는 오늘 환율로 원화로 바꿔 포함합니다(환율을 받지 못하면 따로 표시).
               </p>
             </div>
           )}

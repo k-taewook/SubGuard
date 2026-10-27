@@ -45,6 +45,9 @@ type NormalizationRow = {
 
 type Result = { candidates: Candidate[]; hidden: Candidate[]; normalization: NormalizationRow[] };
 
+// 외화 1단위당 원(오늘 환율). 받지 못했으면 krwPerUnit이 비어 있다
+type Rates = { krwPerUnit: Record<string, number>; date: string | null };
+
 // 신뢰도가 낮거나 해지된 후보만 목록에서 지울 수 있다
 const DELETABLE_CONFIDENCE = 60;
 
@@ -90,6 +93,7 @@ export default function Subscriptions() {
   const [draft, setDraft] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState(false);
+  const [rates, setRates] = useState<Rates>({ krwPerUnit: {}, date: null });
 
   const load = useCallback(() => {
     apiGet<Result>('/api/subscriptions/candidates')
@@ -105,6 +109,10 @@ export default function Subscriptions() {
 
   useEffect(() => {
     load();
+    // 환율을 못 받으면 외화 구독료는 합계에 넣지 않고 따로 보여준다
+    apiGet<Rates>('/api/dashboard/exchange-rates')
+      .then(setRates)
+      .catch(() => undefined);
   }, [load]);
 
   const startEdit = (c: Candidate) => {
@@ -151,8 +159,21 @@ export default function Subscriptions() {
   const active = candidates.filter((c) => c.status === 'ACTIVE');
   const ended = candidates.length - active.length;
   // 연간·주간 결제는 한 달 기준으로 바꾼 금액(monthlyAmount)으로 더한다
-  const krwTotal = active.filter((c) => c.currency === 'KRW').reduce((s, c) => s + (c.monthlyAmount ?? 0), 0);
-  const usdTotal = active.filter((c) => c.currency === 'USD').reduce((s, c) => s + (c.monthlyAmount ?? 0), 0);
+  // 외화 구독료는 오늘 환율로 원화로 바꿔 더하고, 환율이 없는 통화만 따로 보여준다
+  let krwTotal = 0;
+  const unconverted: Record<string, number> = {};
+  const usedRates = new Set<string>();
+  for (const c of active) {
+    if (c.monthlyAmount === null) continue;
+    if (!c.currency || c.currency === 'KRW') {
+      krwTotal += c.monthlyAmount;
+    } else if (rates.krwPerUnit[c.currency]) {
+      krwTotal += Math.round(c.monthlyAmount * rates.krwPerUnit[c.currency]);
+      usedRates.add(c.currency);
+    } else {
+      unconverted[c.currency] = (unconverted[c.currency] ?? 0) + c.monthlyAmount;
+    }
+  }
   const merged = (result?.normalization ?? []).filter((r) => r.raw !== r.normalized);
   // 이름이 바뀐 것부터 보여준다(발표 때 정규화 전/후 비교가 바로 보이도록)
   const rows = [...(result?.normalization ?? [])].sort(
@@ -175,9 +196,16 @@ export default function Subscriptions() {
             </div>
             <div className="card sub-stat">
               <div className="sub-stat-value">
-                {krwTotal.toLocaleString('ko-KR')}원{usdTotal > 0 && ` + $${usdTotal.toFixed(2)}`}
+                {krwTotal.toLocaleString('ko-KR')}원
+                {Object.entries(unconverted).map(([currency, amount]) => ` + ${money(amount, currency)}`)}
               </div>
-              <div className="sub-stat-label">월 환산 구독료 합계 (연간 결제는 12로 나눔)</div>
+              <div className="sub-stat-label">
+                월 환산 구독료 합계 (연간 결제는 12로 나눔)
+                {usedRates.size > 0 &&
+                  ` · 외화는 ${[...usedRates]
+                    .map((cur) => `1 ${cur} = ${rates.krwPerUnit[cur].toLocaleString('ko-KR')}원`)
+                    .join(', ')}${rates.date ? `(${rates.date} 기준)` : ''}으로 환산`}
+              </div>
             </div>
             <div className="card sub-stat">
               <div className="sub-stat-value">{merged.length}개</div>

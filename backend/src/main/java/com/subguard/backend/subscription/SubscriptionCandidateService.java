@@ -286,33 +286,57 @@ public class SubscriptionCandidateService {
             if (storeList == null || !isStore(storeList, normalized)) {
                 continue;
             }
-            List<Evidence> storePaid = paidOf(storeList);
-            if (storePaid.isEmpty() || storePaid.stream().anyMatch(e -> e.amount() == null)) {
-                continue;
-            }
-            BigDecimal amount = storePaid.get(0).amount();
-            if (storePaid.stream().anyMatch(e -> e.amount().compareTo(amount) != 0)) {
-                continue;
-            }
-            List<String> matches = new ArrayList<>();
-            for (Map.Entry<String, List<Evidence>> entry : groups.entrySet()) {
-                List<Evidence> bigList = entry.getValue();
-                if (entry.getKey().equals(store) || !isDictionary(bigList, normalized) || isStore(bigList, normalized)) {
-                    continue;
-                }
-                List<Evidence> bigPaid = paidOf(bigList);
-                boolean sameAmount = !bigPaid.isEmpty()
-                        && bigPaid.stream().allMatch(e -> e.amount() != null && e.amount().compareTo(amount) == 0);
-                if (sameAmount && monthlyChain(bigPaid, storePaid)) {
-                    matches.add(entry.getKey());
+            // 앱마켓 하나로 여러 앱을 결제하므로(같은 날 iCloud 1,100원·톡클라우드 2,900원) 금액별로 나눠 따로 찾는다
+            Map<BigDecimal, List<Evidence>> byAmount = new LinkedHashMap<>();
+            for (Evidence e : paidOf(storeList)) {
+                if (e.amount() != null) {
+                    byAmount.computeIfAbsent(e.amount().stripTrailingZeros(), k -> new ArrayList<>()).add(e);
                 }
             }
-            if (matches.size() == 1) {
-                groups.get(matches.get(0)).addAll(storeList);
+            Set<String> targets = new LinkedHashSet<>();
+            for (Map.Entry<BigDecimal, List<Evidence>> part : byAmount.entrySet()) {
+                String target = storeTarget(groups, normalized, store, part.getKey(), part.getValue());
+                if (target != null) {
+                    groups.get(target).addAll(part.getValue());
+                    storeList.removeAll(part.getValue());
+                    targets.add(target);
+                }
+            }
+            if (storeList.isEmpty()) {
                 groups.remove(store);
-                mergedInto.put(store, matches.get(0));
+            }
+            if (!targets.isEmpty()) {
+                mergedInto.put(store, String.join(", ", targets));
             }
         }
+    }
+
+    // 같은 금액의 앱마켓 결제를 받을 사전 구독. 결제가 같은 날(±1일) 겹치는 구독을 먼저, 없으면 매월 이어지는 구독을 찾고,
+    // 맞는 구독이 정확히 하나일 때만 고른다
+    private static String storeTarget(Map<String, List<Evidence>> groups,
+                                      Map<String, AiServiceClient.NormalizedName> normalized,
+                                      String store, BigDecimal amount, List<Evidence> storePaid) {
+        List<String> overlapping = new ArrayList<>();
+        List<String> chained = new ArrayList<>();
+        for (Map.Entry<String, List<Evidence>> entry : groups.entrySet()) {
+            List<Evidence> bigList = entry.getValue();
+            if (entry.getKey().equals(store) || !isDictionary(bigList, normalized) || isStore(bigList, normalized)) {
+                continue;
+            }
+            List<Evidence> bigPaid = paidOf(bigList);
+            boolean sameAmount = !bigPaid.isEmpty()
+                    && bigPaid.stream().allMatch(e -> e.amount() != null && e.amount().compareTo(amount) == 0);
+            if (!sameAmount) {
+                continue;
+            }
+            if (storePaid.stream().anyMatch(s -> bigPaid.stream().anyMatch(b -> samePayment(s, b)))) {
+                overlapping.add(entry.getKey());
+            } else if (monthlyChain(bigPaid, storePaid)) {
+                chained.add(entry.getKey());
+            }
+        }
+        List<String> matches = overlapping.isEmpty() ? chained : overlapping;
+        return matches.size() == 1 ? matches.get(0) : null;
     }
 
     // 두 결제 목록을 합쳐(같은 결제는 한 번) 날짜순으로 놓았을 때 간격이 모두 한 달(26~35일)이면 하나의 월 구독으로 본다

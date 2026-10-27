@@ -119,4 +119,67 @@ class DashboardServiceTest {
         assertNull(s.changeRate());
         assertTrue(s.upcoming().isEmpty());
     }
+
+    @Test
+    void foreignPaymentsAreConvertedToWonWithTodaysRate() {
+        SubscriptionCandidateService.Result result = SubscriptionCandidateService.compute(new ArrayList<>(EVIDENCE),
+                NORMALIZED, TODAY, Map.of(), Map.of(), SubscriptionCandidateServiceTest.FAKE);
+        ExchangeRateService.Rates fx = new ExchangeRateService.Rates(Map.of("USD", new BigDecimal("1325.28")),
+                LocalDate.of(2026, 10, 26));
+        DashboardService.Summary s = DashboardService.compute(result.candidates(), TODAY, fx);
+
+        // Claude $22 × 1,325.28 = 29,156원을 이번 달 결제와 월 환산에 더한다
+        assertEquals(new BigDecimal("63456"), s.paidThisMonth());
+        assertEquals(Map.of(), s.foreignThisMonth());
+        assertEquals(Map.of("USD", new BigDecimal("22")), s.convertedThisMonth());
+        assertEquals(Map.of("USD", new BigDecimal("1325.28")), s.exchangeRates());
+        assertEquals(LocalDate.of(2026, 10, 26), s.exchangeRateDate());
+        assertEquals(new BigDecimal("116056"), s.monthlyEquivalent());
+    }
+
+    @Test
+    void ratesFromWonBaseAreInvertedToWonPerUnit() {
+        assertEquals(Map.of("USD", new BigDecimal("1325.28"), "JPY", new BigDecimal("8.42")),
+                ExchangeRateService.invert(Map.of("USD", new BigDecimal("0.00075456"), "JPY", new BigDecimal("0.1188"))));
+    }
+
+    private static String describe(DashboardService.ChangeItem i) {
+        return i.name() + " " + i.reason() + " " + i.diff();
+    }
+
+    @Test
+    void changeIsExplainedPerSubscriptionAndAddsUpToTotalChange() {
+        DashboardService.Summary s = summary(Map.of());
+
+        // Netflix(9월·10월 17,000)·KT(9월 결제, 10/25 예정)는 그대로라 근거에 없다
+        assertEquals(List.of("YouTube Premium NEW 14900", "Google One NEW 2400"),
+                s.changes().stream().map(DashboardServiceTest::describe).toList());
+        assertEquals(s.change(), s.changes().stream().map(DashboardService.ChangeItem::diff)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+    }
+
+    @Test
+    void cancelledSubscriptionAndMissingPaymentAreReasons() {
+        Map<String, AiServiceClient.NormalizedName> normalized = Map.of(
+                "Disney+", dict("Disney+", "영상"), "Netflix", dict("Netflix", "영상"), "KT", dict("KT", "통신"));
+        List<Evidence> evidence = List.of(
+                // 9/2 결제 후 해지(10/2 종료)
+                mail("Disney+", Kind.PAID, "9900", "KRW", "2026-09-02", "2026-10-02"),
+                mail("Disney+", Kind.CANCELLED, null, null, null, "2026-10-02"),
+                // 9월 17,000 → 10월 17,500(가격 인상)
+                csv("Netflix", "2026-09-03", "17000"),
+                csv("Netflix", "2026-10-03", "17500"),
+                // 8월·9월 결제, 메일에 다음 결제일이 11/01(10월 결제 없음)
+                csv("KT", "2026-08-01", "55000"),
+                mail("KT", Kind.PAID, "55000", "KRW", "2026-09-01", "2026-11-01"));
+        SubscriptionCandidateService.Result result = SubscriptionCandidateService.compute(new ArrayList<>(evidence),
+                normalized, TODAY, Map.of(), Map.of(), SubscriptionCandidateServiceTest.FAKE);
+        DashboardService.Summary s = DashboardService.compute(result.candidates(), TODAY);
+
+        assertEquals(List.of("KT NOT_YET -55000", "Disney+ CANCELLED -9900", "Netflix CHANGED 500"),
+                s.changes().stream().map(DashboardServiceTest::describe).toList());
+        assertEquals(LocalDate.of(2026, 10, 2), s.changes().get(1).cancelledOn());
+        assertEquals(LocalDate.of(2026, 11, 1), s.changes().get(0).nextBillingOn());
+        assertEquals(new BigDecimal("-64400"), s.change());
+    }
 }

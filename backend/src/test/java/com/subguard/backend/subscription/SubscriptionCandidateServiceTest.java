@@ -435,4 +435,23 @@ class SubscriptionCandidateServiceTest {
                 evidence, WITH_STORE, LocalDate.of(2026, 11, 20), FAKE);
         assertEquals("동네헬스장", normalizedOf(result, "동네헬스장"));
     }
+
+    @Test
+    void appStorePaymentsOfDifferentAppsOnSameDayAreLinkedByAmount() {
+        // 9월은 Apple 영수증(iCloud 1,100원, 톡클라우드 2,900원), 10/9에는 카카오페이 App Store 결제 두 건이 같은 날 왔다
+        Map<String, AiServiceClient.NormalizedName> normalized = new java.util.HashMap<>(WITH_STORE);
+        normalized.put("iCloud", dict("iCloud", "iCloud", "클라우드"));
+        List<Evidence> evidence = List.of(
+                mail("iCloud", Kind.PAID, "1100", "2026-09-09", null),
+                mail("카카오톡 톡클라우드", Kind.PAID, "2900", "2026-09-09", null),
+                mail("App Store", Kind.PAID, "1100", "2026-10-09", null),
+                mail("App Store", Kind.PAID, "2900", "2026-10-09", null));
+        SubscriptionCandidateService.Result result = SubscriptionCandidateService.compute(
+                new ArrayList<>(evidence), normalized, LocalDate.of(2026, 10, 27), FAKE);
+
+        assertNull(find(result, "App Store"));
+        assertEquals(2, find(result, "iCloud").paymentCount());
+        assertEquals(2, find(result, "카카오톡 톡클라우드").paymentCount());
+        assertEquals("iCloud, 카카오톡 톡클라우드", normalizedOf(result, "App Store"));
+    }
 }

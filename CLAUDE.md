@@ -87,6 +87,7 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
 - MySQL 접속 정보(`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`)
 - LLM API 키(RAG 챗봇용, 어떤 provider를 쓸지는 아직 미정이므로 변경 전 확인)
 - backend ↔ ai-service 간 내부 HTTP 통신(둘 다 떠 있어야 관련 기능이 동작)
+- 환율 API(Frankfurter, 키 없음): 외화 결제를 원화로 바꿀 때 backend가 호출. 실패해도 대시보드는 외화를 따로 표시하며 동작한다
 
 무언가 실패했을 때:
 - 로컬 코드 문제인지, 설정 누락인지, 외부 서비스 가용성 문제인지, MySQL 미기동인지, backend/ai-service 중 하나가 꺼져 있는 것인지 구분한다.

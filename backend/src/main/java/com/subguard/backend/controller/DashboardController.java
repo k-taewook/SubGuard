@@ -4,6 +4,7 @@ import com.subguard.backend.ai.AiServiceUnavailableException;
 import com.subguard.backend.domain.User;
 import com.subguard.backend.service.UserService;
 import com.subguard.backend.subscription.DashboardService;
+import com.subguard.backend.subscription.ExchangeRateService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
@@ -22,10 +23,19 @@ public class DashboardController {
 
     private final UserService userService;
     private final DashboardService dashboardService;
+    private final ExchangeRateService exchangeRateService;
 
-    public DashboardController(UserService userService, DashboardService dashboardService) {
+    public DashboardController(UserService userService, DashboardService dashboardService,
+                               ExchangeRateService exchangeRateService) {
         this.userService = userService;
         this.dashboardService = dashboardService;
+        this.exchangeRateService = exchangeRateService;
+    }
+
+    // 구독 목록 화면에서 외화 구독료를 원화로 바꿔 합계에 넣을 때 쓰는 환율(외화 1단위당 원, 받지 못했으면 비어 있음)
+    @GetMapping("/exchange-rates")
+    public ExchangeRateService.Rates exchangeRates() {
+        return exchangeRateService.current();
     }
 
     @GetMapping("/summary")
