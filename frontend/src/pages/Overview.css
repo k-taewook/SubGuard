@@ -168,3 +168,73 @@
   text-align: right;
   font-weight: 700;
 }
+
+.alert-card {
+  margin-bottom: 24px;
+}
+
+.alert-none {
+  margin: 0;
+  font-size: 14px;
+}
+
+.alert-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.alert-item {
+  display: grid;
+  grid-template-columns: 76px 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--panel);
+  font-size: 14px;
+}
+
+.alert-item:first-child {
+  border-top: none;
+}
+
+.alert-body .muted {
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.alert-badge {
+  justify-self: start;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* 심각도: 확인 필요(해지 후 결제·중복 결제)는 빨강, 주의는 주황, 알림은 파랑 */
+.alert-high .alert-badge {
+  background: #fde8e7;
+  color: var(--danger);
+}
+
+.alert-medium .alert-badge {
+  background: #fff4e0;
+  color: #9a5b00;
+}
+
+.alert-low .alert-badge {
+  background: var(--ice);
+  color: var(--primary);
+}
+
+.alert-date {
+  font-size: 13px;
+}
+
+.alert-link {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primary);
+}

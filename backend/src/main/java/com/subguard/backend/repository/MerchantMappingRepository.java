@@ -3,8 +3,8 @@ package com.subguard.backend.repository;
 import com.subguard.backend.domain.MerchantMapping;
 import org.springframework.data.jpa.repository.JpaRepository;
 
-import java.util.Optional;
+import java.util.List;
 
 public interface MerchantMappingRepository extends JpaRepository<MerchantMapping, Long> {
-    Optional<MerchantMapping> findByRawName(String rawName);
+    List<MerchantMapping> findByUserId(Long userId);
 }

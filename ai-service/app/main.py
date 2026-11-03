@@ -2,10 +2,12 @@
 import threading
 from contextlib import asynccontextmanager
 from datetime import date, datetime
+from decimal import Decimal
 
 from fastapi import FastAPI
 from pydantic import BaseModel
 
+from app.anomaly import detector as anomaly
 from app.extraction import ner
 from app.extraction.extractor import extract
 from app.normalize.normalizer import normalize
@@ -127,3 +129,71 @@ class PeriodicityResponse(BaseModel):
 def periodicity(request: PeriodicityRequest) -> PeriodicityResponse:
     return PeriodicityResponse(
         results=[PeriodicityResponseItem(**vars(detect(s.key, s.dates))) for s in request.series])
+
+
+class AnomalyPayment(BaseModel):
+    date: date
+    amount: Decimal | None = None
+    currency: str | None = None
+    source: str
+    origin: str
+
+
+class AnomalyCancellation(BaseModel):
+    received: date
+    endsOn: date
+    trial: bool = False
+
+
+class AnomalySubscription(BaseModel):
+    name: str
+    category: str | None = None
+    known: bool = False
+    status: str = "ACTIVE"
+    cycle: str | None = None
+    payments: list[AnomalyPayment] = []
+    rawPayments: list[AnomalyPayment] = []
+    cancellations: list[AnomalyCancellation] = []
+    trialMails: list[date] = []
+    scheduledAmount: Decimal | None = None
+    scheduledOn: date | None = None
+
+
+class AnomalyRequest(BaseModel):
+    today: date
+    coverage: dict[str, date] = {}
+    subscriptions: list[AnomalySubscription]
+
+
+class AnomalyAlert(BaseModel):
+    name: str
+    type: str
+    severity: str
+    date: date
+    title: str
+    detail: str
+    amount: float | None
+    previousAmount: float | None
+    currency: str | None
+
+
+class AnomalyResponse(BaseModel):
+    alerts: list[AnomalyAlert]
+
+
+# 구독별 결제 시계열과 해지·체험 메일 날짜로 이상결제를 찾는다(심각한 것·최근 것 먼저)
+@app.post("/anomalies")
+def anomalies(request: AnomalyRequest) -> AnomalyResponse:
+    subs = [anomaly.Subscription(
+        name=s.name, category=s.category, known=s.known, status=s.status, cycle=s.cycle,
+        payments=[anomaly.Payment(**p.model_dump()) for p in s.payments],
+        rawPayments=[anomaly.Payment(**p.model_dump()) for p in s.rawPayments],
+        cancellations=[anomaly.Cancellation(**c.model_dump()) for c in s.cancellations],
+        trialMails=s.trialMails, scheduledAmount=s.scheduledAmount, scheduledOn=s.scheduledOn)
+        for s in request.subscriptions]
+    found = anomaly.detect(subs, request.today, request.coverage)
+    return AnomalyResponse(alerts=[AnomalyAlert(
+        name=a.name, type=a.type, severity=a.severity, date=a.date, title=a.title, detail=a.detail,
+        amount=float(a.amount) if a.amount is not None else None,
+        previousAmount=float(a.previousAmount) if a.previousAmount is not None else None,
+        currency=a.currency) for a in found])

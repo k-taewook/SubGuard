@@ -59,6 +59,24 @@ public class SubscriptionController {
         return ResponseEntity.noContent().build();
     }
 
+    // source: 구독 목록에 보이던 이름(App Store·동네헬스장 등), amount: 그 금액의 결제만 지정(App Store), target: 지정한 서비스
+    public record MappingRequest(@NotBlank @Size(max = 255) String source,
+                                 @DecimalMin("0") @DecimalMax("9999999999.99") BigDecimal amount,
+                                 @Size(max = 255) String target) {
+    }
+
+    // 미확인 결제 확인: 어떤 서비스의 결제인지 지정한다. target이 비어 있으면 지정을 취소한다
+    @PutMapping("/mapping")
+    public ResponseEntity<Void> setMapping(Authentication authentication, @Valid @RequestBody MappingRequest request) {
+        User user = userService.current((OAuth2User) authentication.getPrincipal());
+        if (request.target() == null || request.target().isBlank()) {
+            candidateService.unassign(user, request.source(), request.amount());
+        } else {
+            candidateService.assign(user, request.source(), request.amount(), request.target().strip());
+        }
+        return ResponseEntity.noContent().build();
+    }
+
     @ExceptionHandler(AiServiceUnavailableException.class)
     public ResponseEntity<Map<String, String>> handleUnavailable(AiServiceUnavailableException e) {
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)

@@ -28,6 +28,23 @@ type ChangeItem = {
   nextBillingOn: string | null;
 };
 
+// 이상결제 알림(ai-service가 구독별 결제 시계열로 찾음). detail에 판단 근거가 들어 있다
+type Severity = 'HIGH' | 'MEDIUM' | 'LOW';
+
+type Alert = {
+  name: string;
+  type: string;
+  severity: Severity;
+  date: string;
+  title: string;
+  detail: string;
+  amount: number | null;
+  previousAmount: number | null;
+  currency: string | null;
+};
+
+const SEVERITY_LABEL: Record<Severity, string> = { HIGH: '확인 필요', MEDIUM: '주의', LOW: '알림' };
+
 type Summary = {
   month: string;
   paidThisMonth: number;
@@ -46,6 +63,7 @@ type Summary = {
   monthlyEquivalent: number;
   upcoming: Upcoming[];
   changes: ChangeItem[];
+  alerts: Alert[];
 };
 
 const CYCLE_LABEL: Record<Cycle, string> = { WEEKLY: '매주', MONTHLY: '매월', QUARTERLY: '3개월마다', YEARLY: '매년' };
@@ -121,6 +139,37 @@ export default function Overview() {
 
       {summary && (
         <>
+          {!empty && (
+            <div className="card alert-card">
+              <div className="card-title">
+                이상결제 알림{summary.alerts.length > 0 ? ` ${summary.alerts.length}건` : ''}
+              </div>
+              {summary.alerts.length === 0 ? (
+                <p className="muted alert-none">최근 60일 동안 평소와 다른 결제가 없습니다.</p>
+              ) : (
+                <ul className="alert-list">
+                  {summary.alerts.map((a) => (
+                    <li key={`${a.name}-${a.type}-${a.date}`} className={`alert-item alert-${a.severity.toLowerCase()}`}>
+                      <span className="alert-badge">{SEVERITY_LABEL[a.severity]}</span>
+                      <div className="alert-body">
+                        <strong>
+                          {a.title} · {a.name}
+                        </strong>
+                        <div className="muted">{a.detail}</div>
+                        {a.type === 'NEW_RECURRING' && (
+                          <Link className="alert-link" to="/subscriptions">
+                            구독 목록에서 어떤 서비스인지 지정 →
+                          </Link>
+                        )}
+                      </div>
+                      <div className="alert-date muted">{a.date}</div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           <div className="stat-row">
             <div className="card stat-card">
               <div className="stat-label">{monthLabel} 구독 지출 (예상)</div>

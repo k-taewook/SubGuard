@@ -2,10 +2,12 @@ package com.subguard.backend.subscription;
 
 import com.subguard.backend.ai.AiServiceClient;
 import com.subguard.backend.domain.EmailReceipt;
+import com.subguard.backend.domain.MerchantMapping;
 import com.subguard.backend.domain.PaymentHistory;
 import com.subguard.backend.domain.Subscription;
 import com.subguard.backend.domain.User;
 import com.subguard.backend.repository.EmailReceiptRepository;
+import com.subguard.backend.repository.MerchantMappingRepository;
 import com.subguard.backend.repository.PaymentHistoryRepository;
 import com.subguard.backend.repository.SubscriptionRepository;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 // 수집한 메일·CSV 결제를 정규화된 가맹점명으로 묶고 결제 주기를 판별해 구독 후보를 계산한다(DB에 저장하지 않음)
@@ -33,15 +36,18 @@ public class SubscriptionCandidateService {
     private final EmailReceiptRepository receiptRepository;
     private final PaymentHistoryRepository paymentRepository;
     private final SubscriptionRepository subscriptionRepository;
+    private final MerchantMappingRepository mappingRepository;
     private final AiServiceClient aiServiceClient;
 
     public SubscriptionCandidateService(EmailReceiptRepository receiptRepository,
                                         PaymentHistoryRepository paymentRepository,
                                         SubscriptionRepository subscriptionRepository,
+                                        MerchantMappingRepository mappingRepository,
                                         AiServiceClient aiServiceClient) {
         this.receiptRepository = receiptRepository;
         this.paymentRepository = paymentRepository;
         this.subscriptionRepository = subscriptionRepository;
+        this.mappingRepository = mappingRepository;
         this.aiServiceClient = aiServiceClient;
     }
 
@@ -53,14 +59,26 @@ public class SubscriptionCandidateService {
     // 해지 상태: ACTIVE(이용 중), CANCELLING(해지 예정, 해지일 전), CANCELLED(해지됨)
     public enum Status {ACTIVE, CANCELLING, CANCELLED}
 
-    // 메일 한 통 또는 CSV 한 줄을 같은 형태로 바꾼 것
+    // 메일 한 통 또는 CSV 한 줄을 같은 형태로 바꾼 것.
+    // origin: 어디서 가져왔는지(GMAIL·NAVER·CSV), received: 메일을 받은 날(CSV는 결제일), trial: 무료 체험 관련 메일
     record Evidence(String rawName, Source source, Kind kind, BigDecimal amount, String currency,
-                    LocalDate date, LocalDate nextBillingOn) {
+                    LocalDate date, LocalDate nextBillingOn, String origin, LocalDate received, boolean trial) {
+        Evidence(String rawName, Source source, Kind kind, BigDecimal amount, String currency,
+                 LocalDate date, LocalDate nextBillingOn) {
+            this(rawName, source, kind, amount, currency, date, nextBillingOn, source.name(),
+                    date != null ? date : nextBillingOn, false);
+        }
     }
 
-    // 같은 결제를 한 번으로 센 실제 결제(최근 순). amount가 null이면 금액 없는 영수증
-    public record Payment(LocalDate date, BigDecimal amount, String currency, Source source) {
+    // 실제 결제(최근 순). amount가 null이면 금액 없는 영수증, origin은 GMAIL·NAVER·CSV
+    public record Payment(LocalDate date, BigDecimal amount, String currency, Source source, String origin) {
     }
+
+    // 해지 메일: 받은 날과 이용이 끝나는 날(메일에 없으면 받은 날). trial이면 무료 체험 종료 메일
+    public record Cancellation(LocalDate received, LocalDate endsOn, boolean trial) {
+    }
+
+    private static final Pattern TRIAL = Pattern.compile("(체험|trial)", Pattern.CASE_INSENSITIVE);
 
     // 결제 주기 판별기(ai-service /periodicity). 테스트에서는 가짜를 넣는다
     public interface PeriodicityDetector
@@ -74,7 +92,8 @@ public class SubscriptionCandidateService {
                             boolean nextBillingEstimated, BigDecimal scheduledAmount, LocalDate scheduledOn,
                             int confidence, List<String> reasons, List<Source> sources, int paymentCount,
                             List<String> rawNames, String cycle, Double cycleIntervalDays, BigDecimal monthlyAmount,
-                            List<Payment> payments) {
+                            List<Payment> payments, List<Payment> rawPayments, List<Cancellation> cancellations,
+                            List<LocalDate> trialMails, boolean known) {
     }
 
     // method: dictionary/similarity/cleaned(ai-service) 또는 payment(같은 결제라서 다른 이름 묶음에 합침)
@@ -83,7 +102,14 @@ public class SubscriptionCandidateService {
     }
 
     // hidden: 사용자가 구독 목록에서 숨긴 후보(숨긴 뒤 새 결제가 없는 것)
-    public record Result(List<Candidate> candidates, List<Candidate> hidden, List<NormalizationRow> normalization) {
+    // coverage: 출처(GMAIL·NAVER·CSV)마다 가장 오래된 데이터 날짜. 메일함을 정리해 예전 메일이 없으면 그 뒤로만 판단할 수 있다
+    public record Result(List<Candidate> candidates, List<Candidate> hidden, List<NormalizationRow> normalization,
+                         Map<String, LocalDate> coverage, List<UserMapping> mappings) {
+    }
+
+    // 미확인 결제 확인: 구독 목록의 이름(source, 예: App Store·동네헬스장)을 사용자가 어떤 서비스(target)라고 지정한 것.
+    // amount가 있으면 그 금액의 결제에만 적용한다(App Store 하나로 여러 앱을 결제하는 경우)
+    public record UserMapping(String source, BigDecimal amount, String target) {
     }
 
     public Result candidates(User user) {
@@ -98,13 +124,19 @@ public class SubscriptionCandidateService {
             LocalDate date = kind == Kind.PAID ? (r.getBilledOn() != null ? r.getBilledOn() : received) : null;
             // 해지일이 메일에 없으면 받은 날 해지된 것으로 본다
             LocalDate next = kind == Kind.CANCELLED && r.getNextBillingOn() == null ? received : r.getNextBillingOn();
-            evidence.add(new Evidence(r.getMerchant(), Source.EMAIL, kind, r.getAmount(), r.getCurrency(), date, next));
+            boolean trial = r.getSubject() != null && TRIAL.matcher(r.getSubject()).find();
+            evidence.add(new Evidence(r.getMerchant(), Source.EMAIL, kind, r.getAmount(), r.getCurrency(), date, next,
+                    r.getProvider().name(), received != null ? received : date, trial));
         }
         for (PaymentHistory p : paymentRepository.findByUserIdOrderByPaidAtDescIdDesc(user.getId())) {
             evidence.add(new Evidence(p.getMerchantRawName(), Source.CSV, Kind.PAID, p.getAmount(), "KRW",
-                    p.getPaidAt(), null));
+                    p.getPaidAt(), null, "CSV", p.getPaidAt(), false));
         }
-        List<String> rawNames = evidence.stream().map(Evidence::rawName).distinct().toList();
+        List<UserMapping> mappings = mappingRepository.findByUserId(user.getId()).stream()
+                .map(m -> new UserMapping(m.getRawName(), m.getAmount(), m.getNormalizedName())).toList();
+        // 지정한 서비스명도 정규화해 카테고리·구독 사전 여부를 얻는다(예: iCloud → 클라우드)
+        List<String> rawNames = java.util.stream.Stream.concat(evidence.stream().map(Evidence::rawName),
+                mappings.stream().map(UserMapping::target)).distinct().toList();
         Map<String, AiServiceClient.NormalizedName> normalized = aiServiceClient.normalize(rawNames).stream()
                 .collect(Collectors.toMap(AiServiceClient.NormalizedName::raw, Function.identity(), (a, b) -> a));
         List<Subscription> manual = subscriptionRepository.findByUserId(user.getId()).stream()
@@ -119,7 +151,52 @@ public class SubscriptionCandidateService {
                 hidden.putIfAbsent(s.getMerchantName(), s.getHiddenAt().atZone(KST).toLocalDate());
             }
         }
-        return compute(evidence, normalized, LocalDate.now(KST), edited, hidden, aiServiceClient::periodicity);
+        return compute(evidence, normalized, LocalDate.now(KST), edited, hidden, mappings, aiServiceClient::periodicity);
+    }
+
+    // 구독 목록의 이름(source)을 사용자가 지정한 서비스(target)로 묶는다. 같은 이름·금액으로 지정한 것이 있으면 바꾼다
+    @Transactional
+    public void assign(User user, String source, BigDecimal amount, String target) {
+        MerchantMapping row = findMapping(user, source, amount).orElseGet(() -> {
+            MerchantMapping created = new MerchantMapping();
+            created.setUser(user);
+            created.setRawName(source);
+            created.setAmount(amount);
+            return created;
+        });
+        row.setNormalizedName(target);
+        mappingRepository.save(row);
+    }
+
+    // 지정을 취소한다. 메일·거래 데이터는 그대로이고 다시 자동으로 묶인다
+    @Transactional
+    public void unassign(User user, String source, BigDecimal amount) {
+        findMapping(user, source, amount).ifPresent(mappingRepository::delete);
+    }
+
+    private Optional<MerchantMapping> findMapping(User user, String source, BigDecimal amount) {
+        return mappingRepository.findByUserId(user.getId()).stream()
+                .filter(m -> m.getRawName().equals(source) && sameAmount(m.getAmount(), amount)).findFirst();
+    }
+
+    private static boolean sameAmount(BigDecimal a, BigDecimal b) {
+        return a == null ? b == null : b != null && a.compareTo(b) == 0;
+    }
+
+    // 금액을 정해 지정한 것을 먼저, 없으면 금액과 무관하게 지정한 것
+    private static String mappedTarget(String name, BigDecimal amount, List<UserMapping> mappings) {
+        String any = null;
+        for (UserMapping m : mappings) {
+            if (!m.source().equals(name)) {
+                continue;
+            }
+            if (m.amount() == null) {
+                any = m.target();
+            } else if (amount != null && m.amount().compareTo(amount) == 0) {
+                return m.target();
+            }
+        }
+        return any;
     }
 
     private Subscription manualRow(User user, String name) {
@@ -170,11 +247,32 @@ public class SubscriptionCandidateService {
     static Result compute(List<Evidence> evidence, Map<String, AiServiceClient.NormalizedName> normalized,
                           LocalDate today, Map<String, BigDecimal> edited, Map<String, LocalDate> hidden,
                           PeriodicityDetector periodicity) {
+        return compute(evidence, normalized, today, edited, hidden, List.of(), periodicity);
+    }
+
+    static Result compute(List<Evidence> evidence, Map<String, AiServiceClient.NormalizedName> normalized,
+                          LocalDate today, Map<String, BigDecimal> edited, Map<String, LocalDate> hidden,
+                          List<UserMapping> mappings, PeriodicityDetector periodicity) {
         Map<String, List<Evidence>> groups = new LinkedHashMap<>();
+        // 원래 이름 → 사용자가 지정한 서비스(정규화 표에 '직접 지정'으로 보여줌)
+        Map<String, Set<String>> userMapped = new LinkedHashMap<>();
+        // 일부 금액만 지정해 원래 이름으로 남은 결제가 있는 이름(App Store 1,100원만 iCloud로 지정한 경우)
+        Set<String> partlyLeft = new HashSet<>();
         for (Evidence e : evidence) {
-            groups.computeIfAbsent(nameOf(e.rawName(), normalized), k -> new ArrayList<>()).add(e);
+            String name = nameOf(e.rawName(), normalized);
+            String target = mappedTarget(name, e.amount(), mappings);
+            if (target != null) {
+                // 지정한 이름도 정규화한다("아이클라우드"로 지정해도 iCloud 묶음에 들어가도록)
+                target = nameOf(target, normalized);
+                userMapped.computeIfAbsent(e.rawName(), k -> new LinkedHashSet<>()).add(target);
+            } else {
+                partlyLeft.add(e.rawName());
+            }
+            groups.computeIfAbsent(target != null ? target : name, k -> new ArrayList<>()).add(e);
         }
-        Map<String, String> mergedInto = mergeSamePayments(groups, normalized);
+        Set<String> userTargets = new HashSet<>();
+        userMapped.values().forEach(userTargets::addAll);
+        Map<String, String> mergedInto = mergeSamePayments(groups, normalized, userTargets);
 
         // 묶음마다 같은 결제를 한 번으로 센 결제 날짜를 모아 한 번에 주기를 판별한다(결제가 2건 이상인 묶음만)
         Map<String, List<Evidence>> paidByGroup = new LinkedHashMap<>();
@@ -192,7 +290,7 @@ public class SubscriptionCandidateService {
         for (Map.Entry<String, List<Evidence>> group : groups.entrySet()) {
             String name = group.getKey();
             Candidate c = toCandidate(name, group.getValue(), paidByGroup.get(name), cycles.get(name), normalized,
-                    today, edited.get(name));
+                    today, edited.get(name), userTargets.contains(name));
             if (c.confidence() < MIN_CONFIDENCE) {
                 continue;
             }
@@ -218,12 +316,28 @@ public class SubscriptionCandidateService {
         byRaw.forEach((raw, list) -> {
             AiServiceClient.NormalizedName n = normalized.get(raw);
             String name = nameOf(raw, normalized);
+            Set<String> chosen = userMapped.get(raw);
+            if (chosen != null) {
+                Set<String> shown = new LinkedHashSet<>(chosen);
+                if (partlyLeft.contains(raw)) {
+                    shown.add(mergedInto.getOrDefault(name, name));
+                }
+                // 카테고리는 원래 이름(App Store의 '앱마켓')이 아니라 지정한 서비스 쪽이므로 비워 둔다
+                rows.add(new NormalizationRow(raw, String.join(", ", shown), null, "user", list.size(), sourcesOf(list)));
+                return;
+            }
             String target = mergedInto.get(name);
             rows.add(new NormalizationRow(raw, target != null ? target : name, n == null ? null : n.category(),
                     target != null ? "payment" : n == null ? "cleaned" : n.method(), list.size(), sourcesOf(list)));
         });
         rows.sort(Comparator.comparing(NormalizationRow::normalized).thenComparing(NormalizationRow::raw));
-        return new Result(candidates, hiddenCandidates, rows);
+        Map<String, LocalDate> coverage = new TreeMap<>();
+        for (Evidence e : evidence) {
+            if (e.received() != null) {
+                coverage.merge(e.origin(), e.received(), (a, b) -> a.isBefore(b) ? a : b);
+            }
+        }
+        return new Result(candidates, hiddenCandidates, rows, coverage, mappings);
     }
 
     // 같은 결제가 서로 다른 이름으로 들어온 경우(예: Apple 영수증의 "카카오톡 톡클라우드"와 카카오 메일의 "카카오 My")
@@ -232,12 +346,15 @@ public class SubscriptionCandidateService {
     // '전부 일치' 대신 '하나 이상 겹침'을 쓴다. 후보가 여럿이면 가장 많이 겹치는 묶음을 고른다.
     // 앱마켓 결제(App Store·Google Play)도 같은 방식으로 합치고, 겹치는 결제가 없으면 주기 이어짐으로 한 번 더 찾는다
     private static Map<String, String> mergeSamePayments(Map<String, List<Evidence>> groups,
-                                                         Map<String, AiServiceClient.NormalizedName> normalized) {
+                                                         Map<String, AiServiceClient.NormalizedName> normalized,
+                                                         Set<String> userTargets) {
         Map<String, String> mergedInto = new HashMap<>();
         List<String> names = new ArrayList<>(groups.keySet());
         for (String small : names) {
             List<Evidence> smallList = groups.get(small);
-            if (smallList == null || (isDictionary(smallList, normalized) && !isStore(smallList, normalized))) {
+            // 사용자가 직접 지정한 묶음은 자동으로 다른 묶음에 합치지 않는다
+            if (smallList == null || userTargets.contains(small)
+                    || (isDictionary(smallList, normalized) && !isStore(smallList, normalized))) {
                 continue;
             }
             // 금액을 모르는 결제만 있으면 날짜만으로는 같은 결제라고 보기 어려워 합치지 않는다
@@ -269,7 +386,7 @@ public class SubscriptionCandidateService {
                 mergedInto.put(small, best);
             }
         }
-        mergeStorePayments(groups, normalized, mergedInto);
+        mergeStorePayments(groups, normalized, mergedInto, userTargets);
         return mergedInto;
     }
 
@@ -280,10 +397,10 @@ public class SubscriptionCandidateService {
     // 사전에 없는 일반 가게는 이 규칙에 쓰지 않는다(해지한 구독과 같은 금액의 다른 결제를 잘못 잇지 않도록)
     private static void mergeStorePayments(Map<String, List<Evidence>> groups,
                                            Map<String, AiServiceClient.NormalizedName> normalized,
-                                           Map<String, String> mergedInto) {
+                                           Map<String, String> mergedInto, Set<String> userTargets) {
         for (String store : new ArrayList<>(groups.keySet())) {
             List<Evidence> storeList = groups.get(store);
-            if (storeList == null || !isStore(storeList, normalized)) {
+            if (storeList == null || userTargets.contains(store) || !isStore(storeList, normalized)) {
                 continue;
             }
             // 앱마켓 하나로 여러 앱을 결제하므로(같은 날 iCloud 1,100원·톡클라우드 2,900원) 금액별로 나눠 따로 찾는다
@@ -432,9 +549,15 @@ public class SubscriptionCandidateService {
     private static Candidate toCandidate(String name, List<Evidence> list, List<Evidence> paid,
                                          AiServiceClient.Periodicity periodicity,
                                          Map<String, AiServiceClient.NormalizedName> normalized, LocalDate today,
-                                         BigDecimal editedAmount) {
-        List<AiServiceClient.NormalizedName> infos = list.stream().map(e -> normalized.get(e.rawName()))
-                .filter(Objects::nonNull).toList();
+                                         BigDecimal editedAmount, boolean userAssigned) {
+        List<AiServiceClient.NormalizedName> infos = new ArrayList<>(list.stream().map(e -> normalized.get(e.rawName()))
+                .filter(Objects::nonNull).toList());
+        // 사용자가 지정한 서비스면 그 서비스의 정보(카테고리·구독 사전)를 쓰고, 묶인 앱마켓 결제의 '앱마켓'은 쓰지 않는다
+        if (userAssigned) {
+            infos.removeIf(n -> STORE_CATEGORY.equals(n.category()));
+            normalized.values().stream().filter(n -> name.equals(n.normalized())).findFirst()
+                    .ifPresent(own -> infos.add(0, own));
+        }
         boolean dictionarySubscription = infos.stream().anyMatch(AiServiceClient.NormalizedName::subscription);
         // 앱마켓 결제가 합쳐진 구독은 실제 서비스의 카테고리를 쓴다(앱마켓 결제만 있으면 '앱마켓')
         String category = infos.stream().map(AiServiceClient.NormalizedName::category).filter(Objects::nonNull)
@@ -481,9 +604,12 @@ public class SubscriptionCandidateService {
             reasons.add(cancelMail ? "구독 해지 메일" : !scheduledAll.isEmpty() ? "결제 예고 메일" : "메일에 다음 결제일");
         }
         // 결제 주기(ai-service): 간격이 일정해도 금액이 매번 다르면(자주 가는 가게 등) 점수를 적게 준다.
-        // 사전에 있는 구독이거나, 금액이 적힌 결제의 절반 넘게 같은 금액이거나, 금액을 모르는 영수증이면 정기결제로 본다
+        // 사전에 있는 구독이거나, 금액이 적힌 결제의 절반 넘게 같은 금액이거나, 금액을 모르는 영수증이면 정기결제로 본다.
+        // 앱마켓 묶음은 여러 앱(1,100원·2,900원)이 섞여 금액이 다를 수밖에 없으므로 금액 조건을 보지 않는다
         if (cycle != null) {
-            boolean steadyAmount = dictionarySubscription || withAmount == 0 || sameAmountPayments * 2 > withAmount;
+            boolean storeGroup = infos.stream().anyMatch(n -> STORE_CATEGORY.equals(n.category()));
+            boolean steadyAmount = dictionarySubscription || storeGroup || withAmount == 0
+                    || sameAmountPayments * 2 > withAmount;
             String label = CYCLE_LABEL.getOrDefault(cycle, cycle);
             long days = Math.round(periodicity.intervalDays());
             if (!steadyAmount) {
@@ -506,6 +632,10 @@ public class SubscriptionCandidateService {
                 && infos.stream().anyMatch(n -> n.category() != null && !STORE_CATEGORY.equals(n.category()));
         if (storeMerged) {
             reasons.add("앱마켓(App Store·Google Play) 결제를 같은 금액·주기의 이 구독으로 연결");
+        }
+        if (userAssigned) {
+            score += 40;
+            reasons.add("사용자가 직접 지정한 서비스");
         }
         int confidence = Math.min(score, 99);
 
@@ -541,6 +671,20 @@ public class SubscriptionCandidateService {
                 confidence, reasons, sourcesOf(list), paid.size(),
                 list.stream().map(Evidence::rawName).distinct().toList(),
                 cycle, periodicity == null ? null : periodicity.intervalDays(), monthly(amount, currency, cycle),
-                paid.stream().map(e -> new Payment(e.date(), e.amount(), e.currency(), e.source())).toList());
+                paid.stream().map(SubscriptionCandidateService::payment).toList(),
+                paidOf(list).stream().sorted(Comparator.comparing(Evidence::date).reversed())
+                        .map(SubscriptionCandidateService::payment).toList(),
+                list.stream().filter(e -> e.kind() == Kind.CANCELLED && e.nextBillingOn() != null)
+                        .map(e -> new Cancellation(e.received() != null ? e.received() : e.nextBillingOn(),
+                                e.nextBillingOn(), e.trial()))
+                        .sorted(Comparator.comparing(Cancellation::endsOn)).toList(),
+                list.stream().filter(e -> e.trial() && e.received() != null).map(Evidence::received)
+                        .distinct().sorted().toList(),
+                // 사용자가 직접 지정한 서비스는 확인을 마친 것이라 '처음 보는 정기결제'·'서비스 지정' 대상이 아니다
+                dictionarySubscription || userAssigned);
+    }
+
+    private static Payment payment(Evidence e) {
+        return new Payment(e.date(), e.amount(), e.currency(), e.source(), e.origin());
     }
 }

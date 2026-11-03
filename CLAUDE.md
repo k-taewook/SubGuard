@@ -17,7 +17,7 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
   - `src/main/java/com/subguard/backend/service/`: 사용자 저장·조회 등 공통 서비스. 게스트 로그인(`POST /api/auth/guest`)은 누를 때마다 새 게스트 사용자를 만들고, Google 로그인과 같은 `OAuth2User` 형태의 세션(등록 ID `guest`)을 쓴다.
   - `src/main/java/com/subguard/backend/mail/`: Gmail API·IMAP(네이버, Gmail 앱 비밀번호, `ImapMailService`, 받은메일함·사용자 메일함 전체, Gmail은 전체보관함) 영수증 메일 수집, 영수증 키워드 판별, 표준을 어긴 인코딩 헤더 디코딩(`MailHeaders`), 수집 메일 메타데이터 저장.
   - `src/main/java/com/subguard/backend/transaction/`: 은행·카드사 거래내역 CSV 파싱(인코딩 판별, 열 이름 정규화)과 `payment_history` 중복 없는 저장.
-  - `src/main/java/com/subguard/backend/subscription/`: 메일·CSV 결제를 정규화된 가맹점명으로 묶어 구독 후보·감지 신뢰도를 계산(`GET /api/subscriptions/candidates`, 후보 자체는 DB에 저장하지 않음). 사용자가 직접 입력한 금액과 목록 숨김(`hidden_at`)만 `subscriptions` 테이블에 `detection_source = MANUAL` 행으로 저장(`PUT /api/subscriptions/amount`, `/hidden`). 결제 주기는 ai-service `/periodicity`로 판별한다. `DashboardService`는 구독 후보로 대시보드 숫자를 계산한다(`GET /api/dashboard/summary`).
+  - `src/main/java/com/subguard/backend/subscription/`: 메일·CSV 결제를 정규화된 가맹점명으로 묶어 구독 후보·감지 신뢰도를 계산(`GET /api/subscriptions/candidates`, 후보 자체는 DB에 저장하지 않음). 사용자가 직접 입력한 금액과 목록 숨김(`hidden_at`)만 `subscriptions` 테이블에 `detection_source = MANUAL` 행으로 저장(`PUT /api/subscriptions/amount`, `/hidden`). 결제 주기는 ai-service `/periodicity`로 판별한다. 사용자가 '이 결제는 어떤 서비스'라고 지정한 내용(미확인 결제 확인)은 `merchant_mapping`에 사용자별·금액별로 저장한다(`PUT /api/subscriptions/mapping`). `DashboardService`는 구독 후보로 대시보드 숫자를 계산한다(`GET /api/dashboard/summary`).
   - `src/test/resources/transactions/`: 거래내역 CSV 샘플(가짜 데이터, 은행 EUC-KR·카드 UTF-8). 단위 테스트와 시연에 함께 쓴다.
   - `src/main/resources/application.properties`: DB 접속정보, OAuth2 클라이언트 설정, 프론트엔드 주소(전부 환경변수 참조).
 - `frontend/`: React + TypeScript(Vite) 대시보드 UI. 색상·카드 스타일은 `src/index.css`의 CSS 변수와 공통 클래스를 따른다.
@@ -27,8 +27,9 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
   - `app/extraction/`: 메일 본문에서 가맹점·금액·결제일 추출(`rules.py` 정규식, `ner.py` 한국어 NER 모델 지연 로드, `extractor.py` 결합). `POST /extract`. 본문은 저장·로그하지 않는다.
   - `app/normalize/`: 가맹점명 정규화(`normalizer.py` 잡음 제거·사전·유사도 클러스터링, `aliases.py` 서비스 별칭·카테고리 사전). `POST /normalize`.
   - `app/periodicity/`: 결제 날짜 간격으로 결제 주기(매주·매월·3개월·매년)를 판별하고 다음 결제일을 예측(`detector.py`). `POST /periodicity`.
+  - `app/anomaly/`: 구독별 결제 시계열로 이상결제(가격 변동·해지 후 결제·체험 후 유료 전환·중복 결제·처음 보는 정기결제)를 찾음(`detector.py`). `POST /anomalies`. backend `DashboardService`가 대시보드 요약에 알림으로 넣는다.
   - `tests/`: pytest. NER 테스트는 모델을 불러올 수 없으면 skip.
-- `db/schema.sql`: 새 DB용 MySQL 전체 DDL(users, subscriptions, payment_history, merchant_mapping, email_receipts).
+- `db/schema.sql`: 새 DB용 MySQL 전체 DDL(users, subscriptions, payment_history, merchant_mapping, email_receipts). 최신 마이그레이션은 `006_merchant_mapping_user.sql`.
 - `db/migrations/`: 이미 스키마가 적용된 DB에 추가로 적용하는 변경분. 스키마를 바꿀 때는 `schema.sql`과 새 마이그레이션 파일을 함께 갱신한다.
 - `md_file/`: 프로젝트 계획, 주차별 진행 노트, 검증 기록 등 문서.
 - `.claude/launch.json`: 로컬 미리보기용 dev 서버 설정(frontend).

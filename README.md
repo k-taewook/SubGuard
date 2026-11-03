@@ -19,8 +19,9 @@ docker exec -i mysql-container mysql -u root -p<비밀번호> < db/migrations/00
 docker exec -i mysql-container mysql -u root -p<비밀번호> < db/migrations/003_email_extraction.sql
 docker exec -i mysql-container mysql -u root -p<비밀번호> < db/migrations/004_email_mail_type.sql
 docker exec -i mysql-container mysql -u root -p<비밀번호> < db/migrations/005_subscription_hidden.sql
+docker exec -i mysql-container mysql -u root -p<비밀번호> < db/migrations/006_merchant_mapping_user.sql
 ```
-명령은 저장소 최상위(`SubGuard`) 폴더에서 실행한다. 003은 7주차에 추가된 추출 결과 열(가맹점·금액·결제일), 004는 메일 종류 열, 005는 구독 목록 숨김 열(`subscriptions.hidden_at`, 직접 입력 금액 NULL 허용)이다. 기존 데이터는 지우지 않고 열만 추가한다. 적용하지 않으면 backend가 시작되지 않는다(`ddl-auto=validate`).
+명령은 저장소 최상위(`SubGuard`) 폴더에서 실행한다. 003은 7주차에 추가된 추출 결과 열(가맹점·금액·결제일), 004는 메일 종류 열, 005는 구독 목록 숨김 열(`subscriptions.hidden_at`, 직접 입력 금액 NULL 허용), 006은 미확인 결제 직접 지정을 사용자별·금액별로 저장하는 열(`merchant_mapping.user_id`·`amount`)이다. 기존 데이터는 지우지 않고 열만 추가한다. 적용하지 않으면 backend가 시작되지 않는다(`ddl-auto=validate`).
 
 ### backend
 처음 한 번 `backend/.env.example`을 `backend/.env`로 복사해 DB 계정과 Google 클라이언트 값을 채운다. `.env`는 git에 올라가지 않으며, 실행할 때 자동으로 읽힌다(같은 이름의 환경변수를 주면 그 값이 우선).
@@ -84,9 +85,17 @@ python -m pytest   # 테스트
 - 결제 예고는 마지막 결제보다 뒤이고 아직 오지 않은 예정일만 보여준다.
 - 사전에 없는 이름의 결제 금액이 모두 사전에 있는 서비스의 금액과 같고, 결제가 하나 이상 같은 날(±1일)에 겹치면 같은 서비스로 보고 합친다(예: Apple 영수증의 "카카오톡 톡클라우드"와 카카오 메일의 "카카오 My"). App Store는 구독 만료 24시간 전에 갱신 결제를 하므로 결제일이 하루씩 흔들릴 수 있다.
 - 앱마켓 대리 결제(카카오페이 영수증의 "App Store & Apple Music: 10.09 구입 항목", 카드 명세서의 "APPLE.COM/BILL", Google Play)는 어떤 앱의 결제인지 적혀 있지 않아 'App Store'·'Google Play'(카테고리 앱마켓)로 둔다(상품명 속 'Apple Music' 글자로 오인하지 않음). 금액이 모두 같고 결제를 합치면 매월 간격으로 이어지는 사전 구독이 하나뿐이면 그 구독에 합치고(예: 첫 결제 Apple 영수증의 톡클라우드 + 다음 달부터 카카오페이 App Store 결제), 같은 조건의 구독이 둘 이상이면 '서비스 미확인'으로 남긴다. 사전에 없는 가게는 이 규칙에 쓰지 않는다.
+- 미확인 결제 확인: 사전에 없는 이름이나 App Store '서비스 미확인' 후보에 '서비스 지정'을 누르면 어떤 서비스인지 고르거나 입력할 수 있다. App Store는 금액별로 지정한다. 지정은 `merchant_mapping`에 사용자별로 저장되고(`PUT /api/subscriptions/mapping`, 서비스명을 비우면 취소), 다음부터 같은 이름(·금액)의 결제가 자동으로 그 서비스로 묶인다. 직접 지정한 서비스는 결제가 한 번뿐이어도 후보로 보인다(신뢰도 +40). 지정한 이름도 정규화한다("아이클라우드" → iCloud).
 - ai-service가 꺼져 있으면 정규화·주기 판별을 할 수 없어 안내 문구를 보여준다.
 
 ### 대시보드
+- 이상결제 알림: ai-service `POST /anomalies`가 구독별 결제 시계열로 최근 60일 안의 이상결제를 찾는다. 심각도는 확인 필요·주의·알림 세 단계다.
+  - 가격 인상·인하: 평소 금액(직전 세 번의 중앙값)과 5% 이상, 100원 이상 차이. 결제 예고 메일의 예정 금액이 다르면 '가격 변경 예정'.
+  - 해지 후 결제: 해지 메일을 받은 뒤, 이용 종료일 이후에 결제됨.
+  - 무료 체험 후 유료 전환: 제목에 체험·trial이 있는 메일 뒤 45일 안의 첫 결제. 아직 결제 전이면 '체험 종료 후 결제 예정'.
+  - 중복 결제: 거래내역 CSV에서 같은 금액이 이틀 안에 두 번. 메일은 같은 영수증이 두 번 들어올 수 있어 보지 않는다.
+  - 처음 보는 정기결제·새 구독: 그 출처(메일함·CSV)의 데이터가 첫 결제보다 35일 이상 앞서 있을 때만 판단한다(메일함을 정리했으면 새 구독인지 알 수 없음).
+  - 앱마켓 묶음은 여러 앱이 섞여 있어 가격 변동·중복 결제를 보지 않는다.
 - `GET /api/dashboard/summary`: 구독 후보로 이번 달 구독 지출(결제 완료 + 이번 달 안에 남은 결제 예정), 이용 중인 구독 개수(해지 예정 별도), 월 환산 구독료, 전월 대비 변화(이번 달 예상 − 지난달 결제), 30일 안의 다가오는 결제를 계산한다.
 - 전월 대비 변동 근거(`changes`): 구독마다 지난달 결제 금액과 이번 달 금액(결제 완료 + 이번 달 안에 남은 결제 예정)을 비교해 달라진 구독만 이유와 함께 보여준다(구독 해지·새 구독·지난달 결제 없음·이번 달 결제 없음·금액 변경). 모두 더하면 전월 대비 금액이 되고, 대시보드의 '변동 근거 보기'를 누르면 펼쳐진다.
 - 외화 결제(USD 등)는 오늘 환율로 원화로 바꿔 합계에 넣는다(구독 목록의 월 환산 합계도 같음). 환율은 Frankfurter(유럽중앙은행 기준 환율, 무료·API 키 없음, `https://api.frankfurter.dev`)에서 받아 backend가 6시간 동안 기억하고(`subscription/ExchangeRateService.java`), 받지 못하면 마지막 환율을, 한 번도 받지 못했으면 외화를 통화별로 따로 보여준다. 금액 없는 영수증은 직접 입력한 금액이 있으면 그 금액으로 세고, 없으면 "금액 모름"으로 건수만 보여준다.

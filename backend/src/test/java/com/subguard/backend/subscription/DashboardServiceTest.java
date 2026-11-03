@@ -182,4 +182,46 @@ class DashboardServiceTest {
         assertEquals(LocalDate.of(2026, 11, 1), s.changes().get(0).nextBillingOn());
         assertEquals(new BigDecimal("-64400"), s.change());
     }
+
+    @Test
+    void anomalyRequestCarriesRawPaymentsCancellationsTrialsAndCoverage() {
+        Map<String, AiServiceClient.NormalizedName> normalized = Map.of(
+                "YouTube Premium", dict("YouTube Premium", "영상"), "Disney+", dict("Disney+", "영상"),
+                "Google AI Pro (Gemini)", dict("Google AI Pro (Gemini)", "AI"));
+        List<Evidence> evidence = List.of(
+                // 카드 내역에 같은 날 두 번 결제(중복 결제)
+                csv("YouTube Premium", "2026-09-15", "14900"),
+                csv("YouTube Premium", "2026-10-15", "14900"),
+                csv("YouTube Premium", "2026-10-15", "14900"),
+                new Evidence("Disney+", Source.EMAIL, Kind.PAID, new BigDecimal("9900"), "KRW", LocalDate.parse("2026-09-02"),
+                        null, "NAVER", LocalDate.parse("2026-09-02"), false),
+                new Evidence("Disney+", Source.EMAIL, Kind.CANCELLED, null, null, null, LocalDate.parse("2026-10-02"),
+                        "NAVER", LocalDate.parse("2026-09-29"), false),
+                // 무료 체험 안내(결제 예고) 메일
+                new Evidence("Google AI Pro (Gemini)", Source.EMAIL, Kind.SCHEDULED, new BigDecimal("29000"), "KRW", null,
+                        LocalDate.parse("2026-10-25"), "GMAIL", LocalDate.parse("2026-09-12"), true));
+        SubscriptionCandidateService.Result result = SubscriptionCandidateService.compute(new ArrayList<>(evidence),
+                normalized, TODAY, Map.of(), Map.of(), SubscriptionCandidateServiceTest.FAKE);
+        AiServiceClient.AnomalyRequest request = DashboardService.anomalyRequest(result, TODAY);
+
+        Map<String, AiServiceClient.AnomalySubscription> byName = new java.util.HashMap<>();
+        request.subscriptions().forEach(x -> byName.put(x.name(), x));
+        AiServiceClient.AnomalySubscription youtube = byName.get("YouTube Premium");
+        assertEquals(2, youtube.payments().size());
+        assertEquals(3, youtube.rawPayments().size());
+        assertEquals("CSV", youtube.rawPayments().get(0).origin());
+        assertTrue(youtube.known());
+
+        AiServiceClient.AnomalySubscription disney = byName.get("Disney+");
+        assertEquals(List.of(new AiServiceClient.AnomalyCancellation(LocalDate.parse("2026-09-29"),
+                LocalDate.parse("2026-10-02"), false)), disney.cancellations());
+
+        AiServiceClient.AnomalySubscription gemini = byName.get("Google AI Pro (Gemini)");
+        assertEquals(List.of(LocalDate.parse("2026-09-12")), gemini.trialMails());
+        assertEquals(LocalDate.parse("2026-10-25"), gemini.scheduledOn());
+
+        assertEquals(Map.of("CSV", LocalDate.parse("2026-09-15"), "NAVER", LocalDate.parse("2026-09-02"),
+                "GMAIL", LocalDate.parse("2026-09-12")), request.coverage());
+        assertEquals(TODAY, request.today());
+    }
 }

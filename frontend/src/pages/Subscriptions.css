@@ -192,6 +192,11 @@
   color: #a55d00;
 }
 
+.norm-user {
+  background: var(--ice);
+  color: var(--primary);
+}
+
 .sub-amount {
   display: flex;
   align-items: center;
@@ -289,4 +294,46 @@
   font-weight: 700;
   background: #fff4e0;
   color: #9a5b00;
+}
+
+.sub-assign-button {
+  margin-left: 6px;
+  border: 1px solid var(--ice);
+  background: #fff;
+  color: var(--primary);
+  border-radius: 6px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sub-assign-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.sub-assign-form input,
+.sub-assign-form select {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.sub-assign-form input {
+  min-width: 220px;
+}
+
+.sub-assign-form .btn-primary {
+  padding: 6px 14px;
+}
+
+.sub-assign-hint {
+  flex-basis: 100%;
+  font-size: 12px;
 }

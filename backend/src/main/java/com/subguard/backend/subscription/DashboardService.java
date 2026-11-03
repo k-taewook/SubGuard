@@ -1,5 +1,6 @@
 package com.subguard.backend.subscription;
 
+import com.subguard.backend.ai.AiServiceClient;
 import com.subguard.backend.domain.User;
 import com.subguard.backend.subscription.SubscriptionCandidateService.Candidate;
 import com.subguard.backend.subscription.SubscriptionCandidateService.Payment;
@@ -28,10 +29,13 @@ public class DashboardService {
 
     private final SubscriptionCandidateService candidateService;
     private final ExchangeRateService exchangeRateService;
+    private final AiServiceClient aiServiceClient;
 
-    public DashboardService(SubscriptionCandidateService candidateService, ExchangeRateService exchangeRateService) {
+    public DashboardService(SubscriptionCandidateService candidateService, ExchangeRateService exchangeRateService,
+                            AiServiceClient aiServiceClient) {
         this.candidateService = candidateService;
         this.exchangeRateService = exchangeRateService;
+        this.aiServiceClient = aiServiceClient;
     }
 
     public record Upcoming(String name, LocalDate date, BigDecimal amount, String currency, boolean estimated,
@@ -54,11 +58,33 @@ public class DashboardService {
                           Map<String, BigDecimal> foreignThisMonth, Map<String, BigDecimal> convertedThisMonth,
                           Map<String, BigDecimal> exchangeRates, LocalDate exchangeRateDate,
                           int unknownAmountPayments, int activeCount, int cancellingCount,
-                          BigDecimal monthlyEquivalent, List<Upcoming> upcoming, List<ChangeItem> changes) {
+                          BigDecimal monthlyEquivalent, List<Upcoming> upcoming, List<ChangeItem> changes,
+                          List<AiServiceClient.Alert> alerts) {
     }
 
     public Summary summary(User user) {
-        return compute(candidateService.candidates(user).candidates(), LocalDate.now(KST), exchangeRateService.current());
+        LocalDate today = LocalDate.now(KST);
+        SubscriptionCandidateService.Result result = candidateService.candidates(user);
+        List<AiServiceClient.Alert> alerts = aiServiceClient.anomalies(anomalyRequest(result, today));
+        return compute(result.candidates(), today, exchangeRateService.current(), alerts);
+    }
+
+    // 이상결제 탐지(ai-service /anomalies)에 보낼 구독별 결제 시계열. 사용자가 숨긴 구독은 보내지 않는다
+    static AiServiceClient.AnomalyRequest anomalyRequest(SubscriptionCandidateService.Result result, LocalDate today) {
+        List<AiServiceClient.AnomalySubscription> subs = result.candidates().stream()
+                .map(c -> new AiServiceClient.AnomalySubscription(c.name(), c.category(), c.known(), c.status().name(),
+                        c.cycle(), c.payments().stream().map(DashboardService::anomalyPayment).toList(),
+                        c.rawPayments().stream().map(DashboardService::anomalyPayment).toList(),
+                        c.cancellations().stream()
+                                .map(x -> new AiServiceClient.AnomalyCancellation(x.received(), x.endsOn(), x.trial()))
+                                .toList(),
+                        c.trialMails(), c.scheduledAmount(), c.scheduledOn()))
+                .toList();
+        return new AiServiceClient.AnomalyRequest(today, result.coverage(), subs);
+    }
+
+    private static AiServiceClient.AnomalyPayment anomalyPayment(Payment p) {
+        return new AiServiceClient.AnomalyPayment(p.date(), p.amount(), p.currency(), p.source().name(), p.origin());
     }
 
     private static boolean krw(String currency) {
@@ -84,6 +110,11 @@ public class DashboardService {
     }
 
     static Summary compute(List<Candidate> candidates, LocalDate today, ExchangeRateService.Rates fx) {
+        return compute(candidates, today, fx, List.of());
+    }
+
+    static Summary compute(List<Candidate> candidates, LocalDate today, ExchangeRateService.Rates fx,
+                           List<AiServiceClient.Alert> alerts) {
         Map<String, BigDecimal> rates = fx.krwPerUnit();
         YearMonth month = YearMonth.from(today);
         YearMonth previous = month.minusMonths(1);
@@ -166,7 +197,7 @@ public class DashboardService {
         int active = (int) candidates.stream().filter(c -> c.status() == Status.ACTIVE).count();
         int cancelling = (int) candidates.stream().filter(c -> c.status() == Status.CANCELLING).count();
         return new Summary(month, paid, remaining, expected, last, change, changeRate, foreign, converted, usedRates,
-                usedRates.isEmpty() ? null : fx.date(), unknown, active, cancelling, monthlyEquivalent, upcoming, changes);
+                usedRates.isEmpty() ? null : fx.date(), unknown, active, cancelling, monthlyEquivalent, upcoming, changes, alerts);
     }
 
     // 구독 하나의 금액이 왜 달라졌는지. 이번 달이 0이면 해지했거나 아직 이번 달 결제가 없는 것,

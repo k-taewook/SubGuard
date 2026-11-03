@@ -454,4 +454,62 @@ class SubscriptionCandidateServiceTest {
         assertEquals(2, find(result, "카카오톡 톡클라우드").paymentCount());
         assertEquals("iCloud, 카카오톡 톡클라우드", normalizedOf(result, "App Store"));
     }
+
+    @Test
+    void userAssignedAppStoreAmountJoinsChosenServiceAndOtherAmountsStayUnknown() {
+        Map<String, AiServiceClient.NormalizedName> normalized = new java.util.HashMap<>(WITH_STORE);
+        normalized.put("iCloud", dict("iCloud", "iCloud", "클라우드"));
+        normalized.put("아이클라우드", dict("아이클라우드", "iCloud", "클라우드"));
+        List<Evidence> evidence = List.of(
+                mail("App Store", Kind.PAID, "1100", "2026-10-09", null),
+                mail("App Store", Kind.PAID, "2900", "2026-10-09", null));
+        // 1,100원만 '아이클라우드'로 지정(정규화하면 iCloud)
+        List<SubscriptionCandidateService.UserMapping> mappings = List.of(
+                new SubscriptionCandidateService.UserMapping("App Store", new BigDecimal("1100"), "아이클라우드"));
+        SubscriptionCandidateService.Result result = SubscriptionCandidateService.compute(new ArrayList<>(evidence),
+                normalized, LocalDate.of(2026, 10, 27), Map.of(), Map.of(), mappings, FAKE);
+
+        Candidate icloud = find(result, "iCloud");
+        assertNotNull(icloud);
+        assertEquals("클라우드", icloud.category());
+        assertEquals(new BigDecimal("1100"), icloud.amount());
+        assertTrue(icloud.reasons().contains("사용자가 직접 지정한 서비스"));
+        assertTrue(icloud.known());
+        // 2,900원은 지정하지 않아 App Store로 남는다
+        assertEquals("iCloud, App Store", normalizedOf(result, "App Store"));
+        assertEquals("user", result.normalization().stream().filter(r -> r.raw().equals("App Store"))
+                .findFirst().orElseThrow().method());
+        assertEquals(mappings, result.mappings());
+    }
+
+    @Test
+    void userAssignedUnknownMerchantBecomesCandidateEvenWithOnePayment() {
+        List<Evidence> evidence = List.of(csv("동네헬스장", "2026-10-05", "50000"));
+        // 결제 한 번뿐이라 자동으로는 후보가 아니다
+        assertNull(find(SubscriptionCandidateService.compute(evidence, Map.of(), TODAY, FAKE), "동네헬스장"));
+
+        List<SubscriptionCandidateService.UserMapping> mappings = List.of(
+                new SubscriptionCandidateService.UserMapping("동네헬스장", null, "헬스장 회원권"));
+        SubscriptionCandidateService.Result result = SubscriptionCandidateService.compute(new ArrayList<>(evidence),
+                Map.of(), TODAY, Map.of(), Map.of(), mappings, FAKE);
+        Candidate gym = find(result, "헬스장 회원권");
+        assertNotNull(gym);
+        assertEquals(40, gym.confidence());
+        assertEquals(List.of("동네헬스장"), gym.rawNames());
+        // 사용자가 확인했으므로 이상결제 탐지에서 '처음 보는 정기결제'로 보지 않는다
+        assertTrue(gym.known());
+    }
+
+    @Test
+    void appStoreGroupWithDifferentAppsIsShownAsUnknownCandidate() {
+        // 두 앱(1,100원·2,900원)이 매달 App Store로 결제됨, 맞는 사전 구독은 없음 → '서비스 미확인' 후보로 보여야 지정할 수 있다
+        List<Evidence> evidence = List.of(
+                mail("App Store", Kind.PAID, "1100", "2026-09-09", null), mail("App Store", Kind.PAID, "2900", "2026-09-09", null),
+                mail("App Store", Kind.PAID, "1100", "2026-10-09", null), mail("App Store", Kind.PAID, "2900", "2026-10-09", null));
+        Candidate store = find(SubscriptionCandidateService.compute(new ArrayList<>(evidence), WITH_STORE,
+                LocalDate.of(2026, 10, 27), FAKE), "App Store");
+        assertNotNull(store);
+        assertEquals("앱마켓", store.category());
+        assertFalse(store.known());
+    }
 }

@@ -32,18 +32,28 @@ type Candidate = {
   cycle: Cycle | null;
   cycleIntervalDays: number | null;
   monthlyAmount: number | null;
+  payments: { date: string; amount: number | null; currency: string | null }[];
+  known: boolean;
 };
+
+// 미확인 결제 확인: 구독 목록의 이름(source)을 어떤 서비스(target)라고 직접 지정한 것. amount가 있으면 그 금액의 결제만
+type Mapping = { source: string; amount: number | null; target: string };
 
 type NormalizationRow = {
   raw: string;
   normalized: string;
   category: string | null;
-  method: 'dictionary' | 'similarity' | 'cleaned' | 'payment';
+  method: 'dictionary' | 'similarity' | 'cleaned' | 'payment' | 'user';
   count: number;
   sources: Source[];
 };
 
-type Result = { candidates: Candidate[]; hidden: Candidate[]; normalization: NormalizationRow[] };
+type Result = {
+  candidates: Candidate[];
+  hidden: Candidate[];
+  normalization: NormalizationRow[];
+  mappings: Mapping[];
+};
 
 // 외화 1단위당 원(오늘 환율). 받지 못했으면 krwPerUnit이 비어 있다
 type Rates = { krwPerUnit: Record<string, number>; date: string | null };
@@ -60,6 +70,7 @@ const METHOD_LABEL: Record<NormalizationRow['method'], string> = {
   similarity: '유사도',
   cleaned: '잡음 제거',
   payment: '같은 결제',
+  user: '직접 지정',
 };
 
 function money(amount: number | null, currency: string | null) {
@@ -93,6 +104,9 @@ export default function Subscriptions() {
   const [draft, setDraft] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState(false);
+  const [assignTarget, setAssignTarget] = useState('');
+  const [assignAmount, setAssignAmount] = useState('');
+  const [assignError, setAssignError] = useState<string | null>(null);
   const [rates, setRates] = useState<Rates>({ krwPerUnit: {}, date: null });
 
   const load = useCallback(() => {
@@ -152,6 +166,31 @@ export default function Subscriptions() {
       if (e instanceof ApiError && e.status === 401) navigate('/login', { replace: true });
       setError(e instanceof Error ? e.message : '처리하지 못했습니다.');
     }
+  };
+
+  // 어떤 서비스인지 지정한다(App Store는 금액별). 빈 이름으로 저장하면 지정을 취소한다
+  const saveMapping = async (source: string, amount: number | null, target: string) => {
+    try {
+      await apiPut('/api/subscriptions/mapping', { source, amount, target });
+      setAssignTarget('');
+      setAssignError(null);
+      setOpen(null);
+      load();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) navigate('/login', { replace: true });
+      setAssignError(e instanceof Error ? e.message : '저장하지 못했습니다.');
+    }
+  };
+
+  // 사전에 없는 이름이나 App Store 결제처럼 어떤 서비스인지 확인이 필요한 후보
+  const needsConfirm = (c: Candidate) => c.category === STORE_CATEGORY || !c.known;
+
+  const openAssign = (c: Candidate) => {
+    setOpen(c.name);
+    setAssignTarget('');
+    setAssignError(null);
+    // App Store는 금액마다 다른 앱일 수 있어 최근 결제 금액을 기본으로 고른다
+    setAssignAmount(c.category === STORE_CATEGORY && c.amount !== null ? String(c.amount) : '');
   };
 
   const candidates = result?.candidates ?? [];
@@ -248,6 +287,18 @@ export default function Subscriptions() {
                               <div className="sub-name">{c.name}</div>
                               {c.category && <span className="sub-category">{c.category}</span>}
                               {c.category === STORE_CATEGORY && <span className="sub-unknown">서비스 미확인</span>}
+                              {needsConfirm(c) && (
+                                <button
+                                  type="button"
+                                  className="sub-assign-button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openAssign(c);
+                                  }}
+                                >
+                                  서비스 지정
+                                </button>
+                              )}
                               {c.status !== 'ACTIVE' && (
                                 <span className="sub-cancel">
                                   {c.status === 'CANCELLING' ? '해지 예정' : '해지됨'}
@@ -348,8 +399,56 @@ export default function Subscriptions() {
                             {c.category === STORE_CATEGORY && (
                               <div className="muted">
                                 App Store·Google Play 대리 결제는 메일에 어떤 앱인지 적혀 있지 않아, 같은 금액·주기의 구독이 하나뿐일 때만
-                                자동으로 묶습니다. 어떤 서비스인지 직접 지정하는 기능은 10주차에 추가됩니다.
+                                자동으로 묶습니다. 아래에서 어떤 서비스인지 직접 지정할 수 있습니다.
                               </div>
+                            )}
+                            {needsConfirm(c) && (
+                              <form
+                                className="sub-assign-form"
+                                onClick={(e) => e.stopPropagation()}
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  if (!assignTarget.trim()) {
+                                    setAssignError('서비스 이름을 입력하거나 고르세요.');
+                                    return;
+                                  }
+                                  saveMapping(c.name, assignAmount === '' ? null : Number(assignAmount), assignTarget);
+                                }}
+                              >
+                                <strong>어떤 서비스인가요?</strong>
+                                {c.category === STORE_CATEGORY && (
+                                  <select value={assignAmount} onChange={(e) => setAssignAmount(e.target.value)}>
+                                    {[...new Set(c.payments.map((p) => p.amount).filter((a): a is number => a !== null))].map(
+                                      (a) => (
+                                        <option key={a} value={a}>
+                                          {money(a, c.currency)} 결제
+                                        </option>
+                                      ),
+                                    )}
+                                    <option value="">모든 금액</option>
+                                  </select>
+                                )}
+                                <input
+                                  list={`assign-${c.name}`}
+                                  placeholder="예: iCloud, 헬스장 회원권"
+                                  value={assignTarget}
+                                  onChange={(e) => setAssignTarget(e.target.value)}
+                                />
+                                <datalist id={`assign-${c.name}`}>
+                                  {candidates
+                                    .filter((x) => x.known && x.name !== c.name)
+                                    .map((x) => (
+                                      <option key={x.name} value={x.name} />
+                                    ))}
+                                </datalist>
+                                <button className="btn-primary" type="submit">
+                                  지정
+                                </button>
+                                {assignError && <span className="error-text">{assignError}</span>}
+                                <span className="muted sub-assign-hint">
+                                  지정하면 같은 이름{c.category === STORE_CATEGORY && '·금액'}의 결제가 앞으로도 그 서비스로 묶입니다.
+                                </span>
+                              </form>
                             )}
                           </td>
                         </tr>
@@ -360,6 +459,26 @@ export default function Subscriptions() {
               </table>
             )}
           </section>
+
+          {result.mappings.length > 0 && (
+            <section className="card sub-table-card">
+              <div className="card-title">직접 지정한 결제</div>
+              <ul className="sub-hidden-list">
+                {result.mappings.map((m) => (
+                  <li key={`${m.source}-${m.amount ?? 'all'}`}>
+                    <span>
+                      <strong>{m.source}</strong>
+                      <span className="muted">{m.amount !== null ? ` (${money(m.amount, 'KRW')} 결제)` : ' (모든 금액)'}</span> →{' '}
+                      <strong>{m.target}</strong>
+                    </span>
+                    <button type="button" className="btn-secondary" onClick={() => saveMapping(m.source, m.amount, '')}>
+                      지정 취소
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {result.hidden.length > 0 && (
             <section className="card sub-table-card">

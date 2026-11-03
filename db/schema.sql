@@ -10,11 +10,17 @@ CREATE TABLE IF NOT EXISTS users (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 사용자가 직접 지정한 '이 결제는 어떤 서비스'(미확인 결제 확인). amount가 있으면 그 금액의 결제에만 적용(App Store 등)
 CREATE TABLE IF NOT EXISTS merchant_mapping (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    raw_name VARCHAR(255) NOT NULL UNIQUE,
+    user_id BIGINT NULL,
+    raw_name VARCHAR(255) NOT NULL,
     normalized_name VARCHAR(255) NOT NULL,
-    category VARCHAR(50)
+    amount DECIMAL(12, 2) NULL,
+    category VARCHAR(50),
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_merchant_mapping_user (user_id),
+    CONSTRAINT fk_merchant_mapping_user FOREIGN KEY (user_id) REFERENCES users (id)
 );
 
 CREATE TABLE IF NOT EXISTS subscriptions (
