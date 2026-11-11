@@ -53,6 +53,16 @@
 			<groupId>org.springframework.ai</groupId>
 			<artifactId>spring-ai-starter-model-openai</artifactId>
 		</dependency>
+		<!-- 6주차 서비스명 매칭: 임베딩은 로컬 Ollama(bge-m3), 벡터는 MySQL과 별도인 PostgreSQL+pgvector에 JdbcTemplate SQL로 직접 넣고 찾는다 -->
+		<dependency>
+			<groupId>org.springframework.ai</groupId>
+			<artifactId>spring-ai-starter-model-ollama</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.postgresql</groupId>
+			<artifactId>postgresql</artifactId>
+			<scope>runtime</scope>
+		</dependency>
 
 		<dependency>
 			<groupId>org.eclipse.angus</groupId>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ApiError, apiPost } from '../api/client';
+import ServiceMatchPanel from './ServiceMatchPanel';
 import './Chatbot.css';
 
 type Message = { role: 'user' | 'assistant'; text: string; error?: boolean };
@@ -50,6 +51,7 @@ export default function Chatbot() {
   return (
     <div>
       <div className="page-title">AI 챗봇</div>
+      <ServiceMatchPanel />
       <div className="card chat-card">
         <div className="chat-log" aria-live="polite">
           {messages.length === 0 && (

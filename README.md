@@ -2,15 +2,21 @@
 
 이메일·거래내역 기반 AI 구독 자동탐지 및 이상결제 관리 플랫폼 (캡스톤디자인2)
 
-> **Spring AI 수업 1주차 연습 브랜치 (`spring-week01-chatclient`)**
+> **Spring AI 수업 6주차 연습 브랜치 (`spring-week06-pgvector-match`)**
+>
+> 1주차 기본 챗봇(`ChatClient`)을 가져온 뒤 6주차 기법을 더했다. 수업의 얼굴 인식은 이 프로젝트와 맞지 않아 넣지 않았고, **"벡터로 바꿔 pgvector에 SQL로 넣고 `<=>` 거리로 가장 가까운 것을 찾아 기준값으로 판정"하는 방법만** 서비스 이름에 적용했다.
 >
 > | 항목 | 내용 |
 > |---|---|
-> | 이번 주 수업 기술 | `ChatClient`로 LLM 호출, `.system()` 프롬프트로 역할 지정, 간단한 채팅 화면 |
-> | 적용한 곳 | AI 챗봇 화면(`frontend/src/pages/Chatbot.tsx`) ↔ `POST /api/chat`(`controller/ChatController.java`) ↔ `chat/ChatService.java` |
-> | 모델 | Groq `openai/gpt-oss-120b` (OpenAI 호환 API, `spring-ai-starter-model-openai`) |
-> | 실행 전 준비 | `backend/.env`에 `GROQ_API_KEY=<Groq 콘솔에서 발급한 키>` 추가. 키가 없어도 서버는 뜨고 챗봇만 "답변을 받지 못했습니다"를 보여 준다 |
-> | 아직 안 되는 것 | 내 구독·결제 데이터로 답하기(3주차 PromptTemplate에서), 답변 실시간 표시(2주차 스트리밍에서) |
+> | 이번 주 수업 기술 | 외부 모델로 만든 벡터를 `JdbcTemplate`으로 `INSERT ... ?::vector`, `ORDER BY embedding <=> ?::vector LIMIT n`으로 가장 가까운 것 찾기, 거리 기준값으로 판정(로그인 0.6), 가입 때 가까운 것이 있으면 중복으로 막기(0.3) |
+> | 적용한 곳 ① 서비스 사전 | `chat/ServiceMatcher.java`: pgvector에 `subguard.service_catalog` 테이블을 만들고 `chat/ServiceCatalog.java`의 서비스 별칭(ai-service `aliases.py`와 같은 목록)을 bge-m3 벡터로 넣는다. 사전에 항목이 늘면 없는 별칭만 추가로 넣는다 |
+> | 적용한 곳 ② 이름 맞히기 | 챗봇 화면 위 "서비스 이름 맞히기"(`POST /api/match`): "넷플"→Netflix(0.32), "유튭 프리미엄"→YouTube Premium(0.29), "쿠팡와우"→쿠팡 와우(0.11). 거리 0.4 이하면 같은 서비스, 넘으면 못 찾음. 가까운 3개를 거리 막대로 보여 준다 |
+> | 적용한 곳 ③ 내 서비스 추가 | 못 찾은 이름(동네헬스장 등)은 "내 서비스로 추가"(`POST /api/match/catalog`). 거리 0.3 미만인 것이 이미 있으면 막는다("넷플릭스코리아" → 이미 Netflix, 0.13). 추가한 뒤엔 "헬스장"도 동네헬스장(0.20)으로 맞힌다 |
+> | 적용한 곳 ④ 미확인 결제 추천 | `GET /api/match/unknown`: 구독 목록에서 사전에 없는 이름마다 가장 가까운 서비스를 추천한다 |
+> | 모델 | 임베딩 Ollama `bge-m3`(1024차원). 이 브랜치는 Spring AI `VectorStore` 대신 수업처럼 SQL을 직접 쓴다 |
+> | 실행 전 준비 | `docker start pgvector`, Ollama 실행, `backend/.env`에 `VECTOR_DB_PASSWORD`. 미확인 결제 추천은 ai-service(8000번)도 필요 |
+> | 배운 점 | **"스타벅스"가 "벅스(Bugs)"와 거리 0.149로 아주 가깝게 나왔다.** 짧은 이름은 소리가 겹치면 벡터도 가까워서 기준값으로는 못 막는다 → 스타벅스·편의점·쿠팡·배민 같은 **구독이 아닌 가맹점도 사전에 넣어** 거기에 먼저 붙게 했다(이후 스타벅스→스타벅스(구독 아님), 벅스뮤직→Bugs, 배민↔배민클럽도 구분). 기준값 0.4·0.3은 실제 거리를 찍어 보고 정했다 |
+> | 아직 안 되는 것 | 추천 결과를 바로 "미확인 결제 지정"에 반영하는 버튼, 챗봇 대화 안에서 이름 매칭 쓰기(4주차 명령 브랜치와 합치면 가능) |
 > | 해보고 느낀 점 | (직접 써 보고 채우기) |
 >
 > 이 브랜치는 main에 merge하지 않은 연습용이다.

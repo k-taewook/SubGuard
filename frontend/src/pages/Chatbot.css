@@ -1,3 +1,99 @@
+.match-card {
+  margin-bottom: 16px;
+}
+
+.match-desc {
+  font-size: 13px;
+  margin: 0 0 12px;
+}
+
+.match-form,
+.match-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.match-form input,
+.match-add input {
+  flex: 1 1 200px;
+  height: 38px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 12px;
+}
+
+.match-form button:disabled,
+.match-add button:disabled {
+  opacity: 0.5;
+}
+
+.match-result {
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.match-verdict {
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.match-nearest {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.match-nearest li {
+  display: grid;
+  grid-template-columns: minmax(120px, 220px) 1fr 52px;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.match-bar {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--panel);
+}
+
+.match-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--secondary);
+}
+
+.match-bar i {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--danger);
+}
+
+.match-distance {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-add {
+  margin-top: 10px;
+}
+
+.match-unknown {
+  margin-top: 12px;
+}
+
+.match-message {
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+
 .chat-card {
   display: flex;
   flex-direction: column;
