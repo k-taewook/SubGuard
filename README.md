@@ -2,6 +2,19 @@
 
 이메일·거래내역 기반 AI 구독 자동탐지 및 이상결제 관리 플랫폼 (캡스톤디자인2)
 
+> **Spring AI 수업 1주차 연습 브랜치 (`spring-week01-chatclient`)**
+>
+> | 항목 | 내용 |
+> |---|---|
+> | 이번 주 수업 기술 | `ChatClient`로 LLM 호출, `.system()` 프롬프트로 역할 지정, 간단한 채팅 화면 |
+> | 적용한 곳 | AI 챗봇 화면(`frontend/src/pages/Chatbot.tsx`) ↔ `POST /api/chat`(`controller/ChatController.java`) ↔ `chat/ChatService.java` |
+> | 모델 | Groq `openai/gpt-oss-120b` (OpenAI 호환 API, `spring-ai-starter-model-openai`) |
+> | 실행 전 준비 | `backend/.env`에 `GROQ_API_KEY=<Groq 콘솔에서 발급한 키>` 추가. 키가 없어도 서버는 뜨고 챗봇만 "답변을 받지 못했습니다"를 보여 준다 |
+> | 아직 안 되는 것 | 내 구독·결제 데이터로 답하기(3주차 PromptTemplate에서), 답변 실시간 표시(2주차 스트리밍에서) |
+> | 해보고 느낀 점 | (직접 써 보고 채우기) |
+>
+> 이 브랜치는 main에 merge하지 않은 연습용이다.
+
 ## 구조
 
 - `backend/` — Spring Boot(Java) API 서버. 인증(Gmail OAuth2), 구독/결제이력 CRUD, MySQL 연동.
