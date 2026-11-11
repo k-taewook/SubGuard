@@ -10,6 +10,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import reactor.core.publisher.Flux;
 
 import java.util.List;
 
@@ -39,5 +40,19 @@ class ChatServiceTest {
         assertThat(messages).extracting(m -> m.getMessageType()).containsExactly(MessageType.SYSTEM, MessageType.USER);
         assertThat(messages.get(0).getText()).contains("구독 관리 도우미");
         assertThat(messages.get(1).getText()).isEqualTo("넌 누구야?");
+    }
+
+    @Test
+    void streamsAnswerChunks() {
+        ChatModel chatModel = mock(ChatModel.class);
+        when(chatModel.getOptions()).thenReturn(ChatOptions.builder().build());
+        when(chatModel.stream(any(Prompt.class))).thenReturn(Flux.just(
+                new ChatResponse(List.of(new Generation(new AssistantMessage("안녕")))),
+                new ChatResponse(List.of(new Generation(new AssistantMessage("하세요!"))))));
+        ChatService service = new ChatService(ChatClient.builder(chatModel));
+
+        List<String> chunks = service.chatStream("인사해 줘").collectList().block();
+
+        assertThat(chunks).containsExactly("안녕", "하세요!");
     }
 }

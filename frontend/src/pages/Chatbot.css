@@ -58,6 +58,15 @@
   color: var(--muted);
 }
 
+.chat-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.chat-actions button:disabled {
+  opacity: 0.5;
+}
+
 .chat-form {
   display: flex;
   gap: 10px;
