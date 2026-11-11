@@ -53,13 +53,14 @@ public class DashboardService {
     // expectedThisMonth = 이번 달 결제 완료(paidThisMonth) + 이번 달 안에 남은 결제 예정(remainingThisMonth)
     // change·changeRate는 이번 달 예상 금액과 지난달 결제 금액의 차이(지난달 결제가 없으면 changeRate는 null),
     // changes는 그 차이를 구독별로 나눈 근거(차이가 큰 순, 모두 더하면 change)
+    // trend는 이번 달을 포함한 최근 6개월 구독 지출(지출 분석 화면과 같은 계산, 이번 달은 expectedThisMonth와 같음)
     public record Summary(YearMonth month, BigDecimal paidThisMonth, BigDecimal remainingThisMonth,
                           BigDecimal expectedThisMonth, BigDecimal lastMonth, BigDecimal change, Double changeRate,
                           Map<String, BigDecimal> foreignThisMonth, Map<String, BigDecimal> convertedThisMonth,
                           Map<String, BigDecimal> exchangeRates, LocalDate exchangeRateDate,
                           int unknownAmountPayments, int activeCount, int cancellingCount,
                           BigDecimal monthlyEquivalent, List<Upcoming> upcoming, List<ChangeItem> changes,
-                          List<AiServiceClient.Alert> alerts) {
+                          List<AiServiceClient.Alert> alerts, List<SpendingService.MonthTotal> trend) {
     }
 
     public Summary summary(User user) {
@@ -87,7 +88,7 @@ public class DashboardService {
         return new AiServiceClient.AnomalyPayment(p.date(), p.amount(), p.currency(), p.source().name(), p.origin());
     }
 
-    private static boolean krw(String currency) {
+    static boolean krw(String currency) {
         return currency == null || "KRW".equals(currency);
     }
 
@@ -96,8 +97,26 @@ public class DashboardService {
         return c.amount() != null ? c.amount() : c.scheduledAmount();
     }
 
+    // 결제 하나의 금액과 통화. 금액 없는 영수증은 사용자가 직접 입력한 금액이 있으면 그것으로 센다(없으면 금액 null)
+    static Payment withAmount(Candidate c, Payment p) {
+        if (p.amount() != null || !c.amountEdited()) {
+            return p;
+        }
+        return new Payment(p.date(), c.amount(), c.currency(), p.source(), p.origin());
+    }
+
+    // 이번 달 안에 남은 결제 예정 금액(원화). 이용 중이고 다음 결제일이 오늘~이번 달 말일 때만, 아니면 0. 환율이 없는 외화도 0
+    static BigDecimal remainingThisMonth(Candidate c, LocalDate today, Map<String, BigDecimal> rates) {
+        if (c.status() != Status.ACTIVE || c.nextBillingOn() == null || c.nextBillingOn().isBefore(today)
+                || !YearMonth.from(c.nextBillingOn()).equals(YearMonth.from(today))) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal amount = toKrw(expectedAmount(c), c.currency(), rates);
+        return amount == null ? BigDecimal.ZERO : amount;
+    }
+
     // 원화로 바꾼 금액. 외화인데 환율이 없으면 null
-    private static BigDecimal toKrw(BigDecimal amount, String currency, Map<String, BigDecimal> rates) {
+    static BigDecimal toKrw(BigDecimal amount, String currency, Map<String, BigDecimal> rates) {
         if (amount == null || krw(currency)) {
             return amount;
         }
@@ -135,9 +154,9 @@ public class DashboardService {
                 if (!m.equals(month) && !m.equals(previous)) {
                     continue;
                 }
-                // 금액 없는 영수증은 사용자가 직접 입력한 금액이 있으면 그것으로 센다
-                BigDecimal amount = p.amount() != null ? p.amount() : c.amountEdited() ? c.amount() : null;
-                String currency = p.amount() != null ? p.currency() : c.currency();
+                Payment counted = withAmount(c, p);
+                BigDecimal amount = counted.amount();
+                String currency = counted.currency();
                 BigDecimal won = toKrw(amount, currency, rates);
                 if (amount == null) {
                     if (m.equals(month)) {
@@ -163,13 +182,10 @@ public class DashboardService {
             }
             paid = paid.add(cThis);
             last = last.add(cLast);
+            BigDecimal cRemaining = remainingThisMonth(c, today, rates);
+            remaining = remaining.add(cRemaining);
+            cThis = cThis.add(cRemaining);
             if (c.status() == Status.ACTIVE) {
-                BigDecimal amount = toKrw(expectedAmount(c), c.currency(), rates);
-                if (c.nextBillingOn() != null && !c.nextBillingOn().isBefore(today)
-                        && YearMonth.from(c.nextBillingOn()).equals(month) && amount != null) {
-                    remaining = remaining.add(amount);
-                    cThis = cThis.add(amount);
-                }
                 BigDecimal monthly = toKrw(c.monthlyAmount(), c.currency(), rates);
                 if (monthly != null) {
                     monthlyEquivalent = monthlyEquivalent.add(monthly);
@@ -197,7 +213,8 @@ public class DashboardService {
         int active = (int) candidates.stream().filter(c -> c.status() == Status.ACTIVE).count();
         int cancelling = (int) candidates.stream().filter(c -> c.status() == Status.CANCELLING).count();
         return new Summary(month, paid, remaining, expected, last, change, changeRate, foreign, converted, usedRates,
-                usedRates.isEmpty() ? null : fx.date(), unknown, active, cancelling, monthlyEquivalent, upcoming, changes, alerts);
+                usedRates.isEmpty() ? null : fx.date(), unknown, active, cancelling, monthlyEquivalent, upcoming, changes, alerts,
+                SpendingService.compute(candidates, today, fx).months());
     }
 
     // 구독 하나의 금액이 왜 달라졌는지. 이번 달이 0이면 해지했거나 아직 이번 달 결제가 없는 것,

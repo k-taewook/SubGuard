@@ -1,8 +1,11 @@
-// 대시보드: 구독 후보로 계산한 이번 달 구독 지출·구독 개수·전월 대비 변화와 다가오는 결제를 보여준다
+// 대시보드: 구독 후보로 계산한 이번 달 구독 지출·구독 개수·전월 대비 변화, 최근 6개월 추이와 다가오는 결제를 보여준다
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ApiError, apiGet } from '../api/client';
+import { type MonthTotal, monthLabel as trendLabel, shortWon } from './spendingData';
 import './Overview.css';
+import './Spending.css';
 
 type Cycle = 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
 
@@ -64,6 +67,7 @@ type Summary = {
   upcoming: Upcoming[];
   changes: ChangeItem[];
   alerts: Alert[];
+  trend: MonthTotal[]; // 이번 달을 포함한 최근 6개월(지출 분석 화면과 같은 계산)
 };
 
 const CYCLE_LABEL: Record<Cycle, string> = { WEEKLY: '매주', MONTHLY: '매월', QUARTERLY: '3개월마다', YEARLY: '매년' };
@@ -236,6 +240,44 @@ export default function Overview() {
                 구독마다 지난달 결제 금액과 이번 달 금액(결제 완료 + 이번 달 안에 남은 결제 예정)을 비교했습니다. 모두 더하면 전월 대비
                 금액({signedWon(summary.change)})이 됩니다.
               </p>
+            </div>
+          )}
+
+          {!empty && summary.trend.some((m) => m.total > 0) && (
+            <div className="card overview-next">
+              <div className="trend-head">
+                <div className="card-title">최근 6개월 구독 지출</div>
+                <Link to="/spending">지출 분석 보기 →</Link>
+              </div>
+              <ResponsiveContainer width="100%" height={180}>
+                <BarChart data={summary.trend.map((m) => ({ ...m, label: trendLabel(m) }))} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid vertical={false} stroke="#e1e0d9" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: '#c3c2b7' }} tick={{ fill: '#5c6b7a', fontSize: 12 }} />
+                  <YAxis tickFormatter={shortWon} tickLine={false} axisLine={false} width={44} tick={{ fill: '#898781', fontSize: 12 }} />
+                  <Tooltip
+                    cursor={{ fill: 'rgba(6, 90, 130, 0.06)' }}
+                    content={({ active, payload, label }) => {
+                      if (!active || !payload?.length) return null;
+                      const m = payload[0].payload as MonthTotal;
+                      return (
+                        <div className="spending-tooltip">
+                          <strong>{label}</strong>
+                          <div className="spending-tooltip-total">{won(m.total)}</div>
+                          {m.current && m.remaining > 0 && (
+                            <div className="muted spending-tooltip-note">남은 결제 예정 {won(m.remaining)} 포함</div>
+                          )}
+                        </div>
+                      );
+                    }}
+                  />
+                  <Bar dataKey="total" radius={[4, 4, 0, 0]} maxBarSize={44}>
+                    {/* 이번 달은 아직 예상이라 옅게 */}
+                    {summary.trend.map((m) => (
+                      <Cell key={m.month} fill={m.current ? '#86b6ef' : '#2a78d6'} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
             </div>
           )}
 
