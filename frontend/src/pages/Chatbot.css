@@ -50,6 +50,63 @@
   border-bottom-left-radius: 4px;
 }
 
+.chat-note {
+  background: var(--bg);
+  border: 1px dashed var(--border);
+  color: var(--muted);
+}
+
+.chat-command {
+  align-self: flex-start;
+  width: min(360px, 75%);
+  padding: 14px 16px;
+  border: 1px solid var(--ice);
+  border-radius: 12px;
+  background: #fff;
+  font-size: 14px;
+}
+
+.chat-command-title {
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.chat-command dl {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.chat-command dl div {
+  display: flex;
+  gap: 12px;
+}
+
+.chat-command dt {
+  width: 56px;
+  color: var(--muted);
+}
+
+.chat-command dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.chat-command-note {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.chat-command-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.chat-command-actions button:disabled {
+  opacity: 0.5;
+}
+
 .chat-error {
   color: var(--danger);
 }

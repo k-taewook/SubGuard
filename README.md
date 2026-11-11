@@ -2,15 +2,20 @@
 
 이메일·거래내역 기반 AI 구독 자동탐지 및 이상결제 관리 플랫폼 (캡스톤디자인2)
 
-> **Spring AI 수업 1주차 연습 브랜치 (`spring-week01-chatclient`)**
+> **Spring AI 수업 4주차 연습 브랜치 (`spring-week04-structured-output`)**
+>
+> 1주차 기본 챗봇(`ChatClient`)을 가져온 뒤 4주차 기술을 더했다. 2·3주차 기능(스트리밍, 말투·내 데이터 템플릿)은 들어 있지 않다(브랜치를 따로 만들었기 때문).
 >
 > | 항목 | 내용 |
 > |---|---|
-> | 이번 주 수업 기술 | `ChatClient`로 LLM 호출, `.system()` 프롬프트로 역할 지정, 간단한 채팅 화면 |
-> | 적용한 곳 | AI 챗봇 화면(`frontend/src/pages/Chatbot.tsx`) ↔ `POST /api/chat`(`controller/ChatController.java`) ↔ `chat/ChatService.java` |
+> | 이번 주 수업 기술 | Few-shot(예시 문장 → JSON을 보여 주고 같은 형식으로 바꾸게 하기), `.entity(DTO.class)`로 구조화 출력 받기(BeanOutputConverter), Step-back(배경을 먼저 묻고 그걸로 답하기) |
+> | 적용한 곳 ① 자연어 명령 | 챗봇에 쓴 문장을 `chat/CommandService.java`가 Few-shot 프롬프트 + `.entity(SubscriptionCommand.class)`로 바꾼다(`chat/SubscriptionCommand.java`: action·serviceName·amount·currency·cycle·billingDay). 내 구독 이름 목록도 함께 줘서 "넷플"·"유튜브 프리미엄"을 목록의 이름으로 맞춘다 |
+> | 적용한 곳 ② 확인 카드 | 명령은 바로 실행하지 않고 "이렇게 이해했어요" 카드로 보여 준다. "실행"을 누르면 `POST /api/chat/command/apply`가 기존 `SubscriptionCandidateService.setAmount`(금액 변경)·`setHidden`(목록에서 숨기기)을 부른다. 새 구독 등록(ADD)은 카드까지만 되고 실행은 12주차 수동 등록 기능이 생기면 연결 |
+> | 적용한 곳 ③ Step-back 상담 | "스포티파이 계속 쓸까?"(ADVICE) → 1단계로 구독 유지·해지 판단 기준을 먼저 만들고, 2단계에서 그 기준 + 내 결제 데이터(결제 횟수·지금까지 낸 금액)로 답한다. 화면에 1단계 기준도 따로 보여 준다 |
 > | 모델 | Groq `openai/gpt-oss-120b` (OpenAI 호환 API, `spring-ai-starter-model-openai`) |
-> | 실행 전 준비 | `backend/.env`에 `GROQ_API_KEY=<Groq 콘솔에서 발급한 키>` 추가. 키가 없어도 서버는 뜨고 챗봇만 "답변을 받지 못했습니다"를 보여 준다 |
-> | 아직 안 되는 것 | 내 구독·결제 데이터로 답하기(3주차 PromptTemplate에서), 답변 실시간 표시(2주차 스트리밍에서) |
+> | 실행 전 준비 | `backend/.env`에 `GROQ_API_KEY`. 구독 이름 맞추기·실행·상담은 ai-service(8000번)도 켜야 한다 |
+> | 배운 점 | `.system(문자열)`은 `{}`를 템플릿 변수로 볼 수 있어서, JSON 예시가 든 Few-shot 프롬프트는 `SystemMessage`로 그대로 넣었다. 질문까지 먼저 명령 변환을 거치므로 일반 질문은 LLM을 두 번 부른다(느려짐). 모델이 지시와 달리 `**` 굵은 글씨를 가끔 쓴다 |
+> | 아직 안 되는 것 | 새 구독 등록 실행, 답변 실시간 표시(2주차), 말투·내 데이터 템플릿(3주차) |
 > | 해보고 느낀 점 | (직접 써 보고 채우기) |
 >
 > 이 브랜치는 main에 merge하지 않은 연습용이다.
