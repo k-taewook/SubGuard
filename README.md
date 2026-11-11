@@ -2,15 +2,20 @@
 
 이메일·거래내역 기반 AI 구독 자동탐지 및 이상결제 관리 플랫폼 (캡스톤디자인2)
 
-> **Spring AI 수업 1주차 연습 브랜치 (`spring-week01-chatclient`)**
+> **Spring AI 수업 3주차 연습 브랜치 (`spring-week03-prompt-template`)**
+>
+> 1주차 기본 챗봇(`ChatClient`)을 가져온 뒤 3주차 기술을 더했다. 2주차 스트리밍은 들어 있지 않다(브랜치를 따로 만들었기 때문).
 >
 > | 항목 | 내용 |
 > |---|---|
-> | 이번 주 수업 기술 | `ChatClient`로 LLM 호출, `.system()` 프롬프트로 역할 지정, 간단한 채팅 화면 |
-> | 적용한 곳 | AI 챗봇 화면(`frontend/src/pages/Chatbot.tsx`) ↔ `POST /api/chat`(`controller/ChatController.java`) ↔ `chat/ChatService.java` |
+> | 이번 주 수업 기술 | `SystemPromptTemplate`·`PromptTemplate`의 `{변수}` 채우기(`createMessage(Map)`, `render()`), `{role}`로 역할(페르소나) 바꾸기 |
+> | 적용한 곳 ① 말투 선택 | 챗봇 위 "말투" 선택(깐깐한 재무설계사 / 친근한 친구 / 냉정한 데이터 분석가, `chat/Persona.java`) → `ChatPrompts.CHAT_SYSTEM`의 `{role}`·`{roleGuide}` |
+> | 적용한 곳 ② 내 데이터로 답하기 | `chat/MyDataService.java`가 이번 달 지출·구독 목록·다가오는 결제·이상결제 알림을 글로 만들어 `{myData}`에 넣는다 → "이번 달 구독료 얼마 나갔어?"에 실제 숫자로 답한다 |
+> | 적용한 곳 ③ 해지 요청 메일 | "해지 요청 메일 쓰기" → `POST /api/chat/cancel-mail`. `CANCEL_MAIL_USER` 템플릿에 `{serviceName}`·`{reason}`·`{lastPayment}`(내 데이터의 최근 결제)·`{language}`(한국어/영어)를 채운다 |
 > | 모델 | Groq `openai/gpt-oss-120b` (OpenAI 호환 API, `spring-ai-starter-model-openai`) |
-> | 실행 전 준비 | `backend/.env`에 `GROQ_API_KEY=<Groq 콘솔에서 발급한 키>` 추가. 키가 없어도 서버는 뜨고 챗봇만 "답변을 받지 못했습니다"를 보여 준다 |
-> | 아직 안 되는 것 | 내 구독·결제 데이터로 답하기(3주차 PromptTemplate에서), 답변 실시간 표시(2주차 스트리밍에서) |
+> | 실행 전 준비 | `backend/.env`에 `GROQ_API_KEY`. 내 데이터를 읽으려면 ai-service(8000번)도 켜야 한다(꺼져 있으면 "지금은 확인할 수 없다"고 답한다) |
+> | 배운 점 | 템플릿 하나에 말투와 데이터를 변수로 꽂으니 같은 질문도 페르소나마다 답이 확 달라졌다. 사용자 이름은 외부 LLM에 보내지 않으려고 템플릿에서 `[이름]`으로 쓰게 하고 답을 받은 뒤 서버에서 채웠다. `DashboardService.summary(Result)`를 추가해 구독 후보 계산(ai-service 호출)을 한 번만 하게 했다 |
+> | 아직 안 되는 것 | 답변 실시간 표시(2주차 브랜치에 있음), 자연어 명령으로 구독 등록(4주차 구조화 출력에서) |
 > | 해보고 느낀 점 | (직접 써 보고 채우기) |
 >
 > 이 브랜치는 main에 merge하지 않은 연습용이다.

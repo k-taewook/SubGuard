@@ -1,0 +1,63 @@
+package com.subguard.backend.chat;
+
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.prompt.PromptTemplate;
+import org.springframework.ai.chat.prompt.SystemPromptTemplate;
+
+import java.util.Map;
+
+// 챗봇 프롬프트 템플릿 모음(Spring AI 수업 3주차: PromptTemplate·SystemPromptTemplate과 {변수} 채우기)
+final class ChatPrompts {
+
+    private ChatPrompts() {
+    }
+
+    // 말투({role}, {roleGuide})와 이 사용자의 구독 데이터({myData})를 채워 system 메시지를 만든다
+    static final SystemPromptTemplate CHAT_SYSTEM = SystemPromptTemplate.builder()
+            .template("""
+                    너는 SubGuard의 구독 관리 도우미이고, 말투와 관점은 '{role}'이야.
+                    {roleGuide}
+                    SubGuard는 이메일 영수증과 은행·카드 거래내역 CSV로 사용자의 구독을 찾아 주는 서비스야.
+                    아래는 이 사용자의 실제 구독 데이터야. 금액·날짜·서비스 이름은 이 데이터에서만 가져오고,
+                    데이터에 없는 것은 지어내지 말고 모른다고 말해 줘.
+                    채팅 화면은 마크다운을 그리지 못하니 **, #, 표 없이 줄바꿈과 '-' 목록만 써서 짧게 답해 줘.
+
+                    [이 사용자의 구독 데이터]
+                    {myData}
+                    """)
+            .build();
+
+    static Message chatSystem(Persona persona, String myData) {
+        return CHAT_SYSTEM.createMessage(Map.of(
+                "role", persona.label(),
+                "roleGuide", persona.guide(),
+                "myData", myData));
+    }
+
+    // 해지 요청 메일: system은 고정 지시, user는 {serviceName}·{reason}·{lastPayment}·{language}를 채운다
+    static final SystemPromptTemplate CANCEL_MAIL_SYSTEM = SystemPromptTemplate.builder()
+            .template("""
+                    너는 구독 서비스 고객센터에 보낼 해지 요청 메일을 대신 써 주는 비서야.
+                    정중하고 간결하게, 제목 한 줄과 본문으로만 써 줘. 설명이나 인사말은 메일 밖에 붙이지 마.
+                    보내는 사람 이름은 실제 이름 대신 반드시 [이름]이라고만 써 줘.
+                    카드번호·계좌번호·비밀번호는 절대 요구하거나 적지 마.
+                    """)
+            .build();
+
+    static final PromptTemplate CANCEL_MAIL_USER = PromptTemplate.builder()
+            .template("""
+                    다음 내용으로 {serviceName} 구독 해지 요청 메일을 {language}로 써 줘.
+                    - 해지 이유: {reason}
+                    - 최근 결제: {lastPayment}
+                    - 요청 사항: 다음 결제일 전에 해지하고, 해지 완료를 메일로 확인해 달라고 하기
+                    """)
+            .build();
+
+    static Message cancelMailUser(String serviceName, String reason, String lastPayment, String language) {
+        return CANCEL_MAIL_USER.createMessage(Map.of(
+                "serviceName", serviceName,
+                "reason", reason,
+                "lastPayment", lastPayment,
+                "language", language));
+    }
+}

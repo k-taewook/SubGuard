@@ -64,8 +64,12 @@ public class DashboardService {
     }
 
     public Summary summary(User user) {
+        return summary(candidateService.candidates(user));
+    }
+
+    // 구독 후보를 이미 계산했으면(챗봇 등) 다시 계산하지 않고 그 결과로 요약한다
+    public Summary summary(SubscriptionCandidateService.Result result) {
         LocalDate today = LocalDate.now(KST);
-        SubscriptionCandidateService.Result result = candidateService.candidates(user);
         List<AiServiceClient.Alert> alerts = aiServiceClient.anomalies(anomalyRequest(result, today));
         return compute(result.candidates(), today, exchangeRateService.current(), alerts);
     }
