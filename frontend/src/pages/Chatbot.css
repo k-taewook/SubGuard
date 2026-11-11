@@ -6,6 +6,52 @@
   min-height: 420px;
 }
 
+.chat-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.chat-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.chat-index {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.chat-sources {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.chat-sources summary {
+  cursor: pointer;
+  color: var(--secondary);
+}
+
+.chat-sources ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+}
+
+.chat-sources li {
+  margin-bottom: 6px;
+}
+
+.chat-source-tag {
+  font-weight: 700;
+}
+
 .chat-log {
   flex: 1;
   overflow-y: auto;

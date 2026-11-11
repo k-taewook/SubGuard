@@ -53,6 +53,21 @@
 			<groupId>org.springframework.ai</groupId>
 			<artifactId>spring-ai-starter-model-openai</artifactId>
 		</dependency>
+		<!-- 5주차 RAG: 임베딩은 로컬 Ollama(bge-m3), 벡터 저장은 MySQL과 별도인 PostgreSQL+pgvector.
+		     pgvector는 starter 대신 라이브러리만 넣고 VectorStoreConfig에서 직접 만든다(MySQL DataSource와 섞이지 않게) -->
+		<dependency>
+			<groupId>org.springframework.ai</groupId>
+			<artifactId>spring-ai-starter-model-ollama</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.ai</groupId>
+			<artifactId>spring-ai-pgvector-store</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.postgresql</groupId>
+			<artifactId>postgresql</artifactId>
+			<scope>runtime</scope>
+		</dependency>
 
 		<dependency>
 			<groupId>org.eclipse.angus</groupId>

@@ -2,15 +2,20 @@
 
 이메일·거래내역 기반 AI 구독 자동탐지 및 이상결제 관리 플랫폼 (캡스톤디자인2)
 
-> **Spring AI 수업 1주차 연습 브랜치 (`spring-week01-chatclient`)**
+> **Spring AI 수업 5주차 연습 브랜치 (`spring-week05-vectorstore-rag`)**
+>
+> 1주차 기본 챗봇(`ChatClient`)을 가져온 뒤 5주차 기술을 더했다. 2~4주차 기능은 들어 있지 않다(브랜치를 따로 만들었기 때문).
 >
 > | 항목 | 내용 |
 > |---|---|
-> | 이번 주 수업 기술 | `ChatClient`로 LLM 호출, `.system()` 프롬프트로 역할 지정, 간단한 채팅 화면 |
-> | 적용한 곳 | AI 챗봇 화면(`frontend/src/pages/Chatbot.tsx`) ↔ `POST /api/chat`(`controller/ChatController.java`) ↔ `chat/ChatService.java` |
-> | 모델 | Groq `openai/gpt-oss-120b` (OpenAI 호환 API, `spring-ai-starter-model-openai`) |
-> | 실행 전 준비 | `backend/.env`에 `GROQ_API_KEY=<Groq 콘솔에서 발급한 키>` 추가. 키가 없어도 서버는 뜨고 챗봇만 "답변을 받지 못했습니다"를 보여 준다 |
-> | 아직 안 되는 것 | 내 구독·결제 데이터로 답하기(3주차 PromptTemplate에서), 답변 실시간 표시(2주차 스트리밍에서) |
+> | 이번 주 수업 기술 | `VectorStore`(PostgreSQL+pgvector)에 `Document`+metadata 넣기, Ollama `bge-m3` 임베딩, `SearchRequest`의 `topK`·`similarityThreshold`·`filterExpression`으로 검색, 찾은 문서로 답하기(RAG) |
+> | 적용한 곳 ① 벡터 DB | `config/VectorStoreConfig.java`: MySQL과 별도인 pgvector에 `subguard` 스키마의 `vector_store` 테이블(1024차원, 코사인, HNSW). PostgreSQL 연결은 빈이 아닌 내부 객체로 만들어 MySQL 자동 설정과 섞이지 않게 했고, `@Lazy`라서 pgvector가 꺼져 있어도 서버는 뜬다 |
+> | 적용한 곳 ② 넣는 문서 | "내 데이터 넣기"(`POST /api/chat/index`): 서비스별 해지 안내 15개(`chat/CancelGuides.java`, metadata `type=guide`) + 내 결제 요약(구독별·월별, metadata `type=payment`, `userId`, `service`, `yearMonth`). 같은 문서는 같은 ID라 다시 넣어도 쌓이지 않는다 |
+> | 적용한 곳 ③ RAG 답변 | "내 자료에서 찾아 답하기"(`POST /api/chat/rag`, `chat/RagService.java`): topK 5, 유사도 0.45 이상, 필터 `type == 'guide' \|\| (type == 'payment' && userId == '내 ID')`로 **다른 사용자 결제 문서는 검색되지 않게** 했다. 답 아래에 참고한 자료와 유사도를 보여 준다. 체크를 끄면 1주차처럼 자료 없이 답한다(비교용) |
+> | 모델 | 채팅 Groq `openai/gpt-oss-120b`, 임베딩 Ollama `bge-m3`(`spring.ai.model.chat=openai`, `spring.ai.model.embedding=ollama`로 역할 분리) |
+> | 실행 전 준비 | `docker start pgvector`(수업 때 만든 컨테이너), Ollama 실행(`ollama list`로 bge-m3 확인), `backend/.env`에 `GROQ_API_KEY`와 `VECTOR_DB_PASSWORD`(pgvector 컨테이너 비밀번호). 내 결제 넣기는 ai-service(8000번)도 필요 |
+> | 배운 점 | "넷플릭스 해지"처럼 뜻이 분명한 질문은 유사도 0.8 가까이로 잘 찾았다. 반면 "지난달"은 벡터 검색이 날짜로 바꿔 주지 못한다 → 프롬프트에 오늘 날짜를 넣었고, 월별 문서를 따로 만들어 "9월에 뭐 결제했어?"는 잘 답한다. 인덱싱 전에는 "가진 자료에서는 찾지 못했어요"라고 솔직히 답한다 |
+> | 아직 안 되는 것 | 결제 데이터가 바뀌면 "내 데이터 넣기"를 다시 눌러야 한다(자동 갱신 없음). Railway 배포에서는 로컬 Ollama·pgvector에 닿지 않는다 |
 > | 해보고 느낀 점 | (직접 써 보고 채우기) |
 >
 > 이 브랜치는 main에 merge하지 않은 연습용이다.
