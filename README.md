@@ -2,15 +2,21 @@
 
 이메일·거래내역 기반 AI 구독 자동탐지 및 이상결제 관리 플랫폼 (캡스톤디자인2)
 
-> **Spring AI 수업 1주차 연습 브랜치 (`spring-week01-chatclient`)**
+> **Spring AI 수업 7주차 연습 브랜치 (`spring-week07-advisor`)**
+>
+> 1주차 기본 챗봇(`ChatClient`)을 가져온 뒤 7주차 Advisor를 더했다. 수업의 얼굴 로그인은 이 프로젝트와 맞지 않아 넣지 않았다.
 >
 > | 항목 | 내용 |
 > |---|---|
-> | 이번 주 수업 기술 | `ChatClient`로 LLM 호출, `.system()` 프롬프트로 역할 지정, 간단한 채팅 화면 |
-> | 적용한 곳 | AI 챗봇 화면(`frontend/src/pages/Chatbot.tsx`) ↔ `POST /api/chat`(`controller/ChatController.java`) ↔ `chat/ChatService.java` |
+> | 이번 주 수업 기술 | `defaultAdvisors`로 Advisor 체인 걸기, `getOrder()`로 실행 순서 정하기, 직접 만든 `CallAdvisor`/`StreamAdvisor`의 전처리·후처리, `SafeGuardAdvisor`, `SimpleLoggerAdvisor`, `.advisors(a -> a.param(...))`로 값 넘기기 |
+> | 적용한 곳 ① 체인 | `chat/ChatService.java`: SafeGuard(가장 먼저) → Masking → MaxCharLength → SimpleLogger(LLM 바로 앞) 순서. 로거가 마스킹 뒤에 있어서 **로그에도 원래 번호가 남지 않는다** |
+> | 적용한 곳 ② SafeGuard | "카드번호·계좌번호·비밀번호·주민등록번호·CVC·보안카드·OTP"가 들어간 요청은 LLM을 부르지 않고 바로 안내한다("내 카드번호 다시 알려줘" → 차단, 화면에 주황색으로 표시) |
+> | 적용한 곳 ③ 직접 만든 MaskingAdvisor | `chat/advisor/MaskingAdvisor.java`: 은행·카드 데이터를 다루는 서비스라 꼭 필요한 기능. 사용자 메시지의 카드번호·계좌번호·전화번호·주민등록번호를 Groq에 보내기 전에 `[카드번호]` 같은 표시로 바꾸고(전처리), 무엇을 몇 개 가렸는지 응답 context에 넣어(후처리) 화면에 "🔒 카드번호 1개를 가리고 보냈어요"로 알린다. 날짜·금액·짧은 숫자는 그대로 둔다 |
+> | 적용한 곳 ④ MaxCharLength | 실습 Advisor를 그대로 가져와 화면의 "답변 길이"(짧게 150 / 보통 400 / 자세히 1000자)를 `param`으로 넘긴다 |
 > | 모델 | Groq `openai/gpt-oss-120b` (OpenAI 호환 API, `spring-ai-starter-model-openai`) |
-> | 실행 전 준비 | `backend/.env`에 `GROQ_API_KEY=<Groq 콘솔에서 발급한 키>` 추가. 키가 없어도 서버는 뜨고 챗봇만 "답변을 받지 못했습니다"를 보여 준다 |
-> | 아직 안 되는 것 | 내 구독·결제 데이터로 답하기(3주차 PromptTemplate에서), 답변 실시간 표시(2주차 스트리밍에서) |
+> | 실행 전 준비 | `backend/.env`에 `GROQ_API_KEY`. 요청·응답 로그는 `logging.level.org.springframework.ai.chat.client.advisor=DEBUG`로 본다 |
+> | 배운 점 | Advisor 순서가 곧 보안이다: SafeGuard를 Masking보다 먼저 둬야 한다(가린 뒤에는 "[카드번호]"라는 글자 때문에 SafeGuard가 오히려 막아 버린다). 로거는 마스킹 뒤에 둬야 로그가 안전하다. 길이 제한은 프롬프트에 붙는 지시일 뿐이라 1000자 요청에 1,098자처럼 조금 넘기도 한다 |
+> | 아직 안 되는 것 | 화면의 내 말풍선에는 입력한 번호가 그대로 보인다(서버로 보낸 글은 가려짐). 답변 속 번호 가리기(후처리 마스킹)는 아직 없음 |
 > | 해보고 느낀 점 | (직접 써 보고 채우기) |
 >
 > 이 브랜치는 main에 merge하지 않은 연습용이다.

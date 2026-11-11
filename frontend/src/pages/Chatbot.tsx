@@ -4,17 +4,34 @@ import { useNavigate } from 'react-router-dom';
 import { ApiError, apiPost } from '../api/client';
 import './Chatbot.css';
 
-type Message = { role: 'user' | 'assistant'; text: string; error?: boolean };
+type Message = { role: 'user' | 'assistant'; text: string; error?: boolean; blocked?: boolean; notice?: string };
 
-type ChatResponse = { answer: string };
+// blocked: SafeGuardAdvisor가 막은 요청, masked: MaskingAdvisor가 가린 종류와 개수
+type ChatReply = { answer: string; blocked: boolean; masked: Record<string, number> };
 
-const EXAMPLES = ['SubGuard는 어떤 서비스야?', '구독을 정리하는 좋은 방법 알려줘', '이상결제는 어떤 걸 말해?'];
+const LENGTHS = [
+  { value: 150, label: '짧게' },
+  { value: 400, label: '보통' },
+  { value: 1000, label: '자세히' },
+];
+
+const EXAMPLES = [
+  '구독을 정리하는 좋은 방법 알려줘',
+  '1234-5678-9012-3456 카드로 결제된 구독이 뭐야?',
+  '내 카드번호 다시 알려줘',
+];
+
+function maskedNotice(masked: Record<string, number>) {
+  const parts = Object.entries(masked).map(([label, count]) => `${label} ${count}개`);
+  return parts.length ? `${parts.join(', ')}를 가리고 보냈어요` : undefined;
+}
 
 export default function Chatbot() {
   const navigate = useNavigate();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [maxCharLength, setMaxCharLength] = useState(400);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -24,12 +41,17 @@ export default function Chatbot() {
   async function send(text: string) {
     const message = text.trim();
     if (!message || loading) return;
+    const index = messages.length;
     setMessages((prev) => [...prev, { role: 'user', text: message }]);
     setInput('');
     setLoading(true);
     try {
-      const res = await apiPost<ChatResponse>('/api/chat', { message });
-      setMessages((prev) => [...prev, { role: 'assistant', text: res.answer }]);
+      const res = await apiPost<ChatReply>('/api/chat', { message, maxCharLength });
+      const notice = maskedNotice(res.masked);
+      setMessages((prev) => [
+        ...prev.map((m, i) => (i === index && notice ? { ...m, notice } : m)),
+        { role: 'assistant', text: res.answer, blocked: res.blocked },
+      ]);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         navigate('/login', { replace: true });
@@ -51,6 +73,19 @@ export default function Chatbot() {
     <div>
       <div className="page-title">AI 챗봇</div>
       <div className="card chat-card">
+        <div className="chat-toolbar">
+          <span className="muted">카드·계좌·전화·주민번호는 AI에 보내기 전에 가려요.</span>
+          <label>
+            답변 길이
+            <select value={maxCharLength} onChange={(e) => setMaxCharLength(Number(e.target.value))}>
+              {LENGTHS.map((l) => (
+                <option key={l.value} value={l.value}>
+                  {l.label} ({l.value}자)
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <div className="chat-log" aria-live="polite">
           {messages.length === 0 && (
             <div className="chat-empty">
@@ -65,8 +100,13 @@ export default function Chatbot() {
             </div>
           )}
           {messages.map((m, i) => (
-            <div key={i} className={`chat-bubble chat-${m.role}${m.error ? ' chat-error' : ''}`}>
-              {m.text}
+            <div key={i} className={`chat-row chat-row-${m.role}`}>
+              <div
+                className={`chat-bubble chat-${m.role}${m.error ? ' chat-error' : ''}${m.blocked ? ' chat-blocked' : ''}`}
+              >
+                {m.text}
+              </div>
+              {m.notice && <div className="chat-notice">🔒 {m.notice}</div>}
             </div>
           ))}
           {loading && <div className="chat-bubble chat-assistant chat-typing">답변을 만드는 중…</div>}

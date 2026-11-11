@@ -2,6 +2,8 @@ package com.subguard.backend.controller;
 
 import com.subguard.backend.chat.ChatService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.slf4j.Logger;
@@ -17,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
-// AI 챗봇 질문·답변 API(로그인한 사용자만)
+// AI 챗봇 질문·답변 API(로그인한 사용자만). 답변은 Advisor 체인(민감 요청 차단·숫자 가리기·길이 제한·로그)을 거친다(7주차)
 @RestController
 @RequestMapping("/api/chat")
 public class ChatController {
@@ -30,15 +32,15 @@ public class ChatController {
         this.chatService = chatService;
     }
 
-    public record ChatRequest(@NotBlank @Size(max = 1000) String message) {
+    // maxCharLength: 답변 길이(7주차 MaxCharLengthAdvisor에 넘기는 값). 없으면 1000자
+    public record ChatRequest(@NotBlank @Size(max = 1000) String message,
+                              @Min(50) @Max(2000) Integer maxCharLength) {
     }
 
-    public record ChatResponse(String answer) {
-    }
-
+    // 답변과 Advisor가 한 일(SafeGuard로 막았는지, 가린 민감 정보 종류와 개수)
     @PostMapping
-    public ChatResponse chat(@Valid @RequestBody ChatRequest request) {
-        return new ChatResponse(chatService.chat(request.message()));
+    public ChatService.ChatReply chat(@Valid @RequestBody ChatRequest request) {
+        return chatService.chat(request.message(), request.maxCharLength());
     }
 
     // 요청 본문이 JSON이 아니거나 글자 인코딩이 깨진 경우(LLM 실패로 오인하지 않도록 따로 처리)
