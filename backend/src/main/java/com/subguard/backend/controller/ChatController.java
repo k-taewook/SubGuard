@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -38,6 +39,12 @@ public class ChatController {
     @PostMapping
     public ChatResponse chat(@Valid @RequestBody ChatRequest request) {
         return new ChatResponse(chatService.chat(request.message()));
+    }
+
+    // 요청 본문이 JSON이 아니거나 글자 인코딩이 깨진 경우(LLM 실패로 오인하지 않도록 따로 처리)
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, String>> handleBadRequest(HttpMessageNotReadableException e) {
+        return ResponseEntity.badRequest().body(Map.of("message", "요청 형식이 올바르지 않습니다."));
     }
 
     // LLM 호출 실패(키 없음·잘못된 키·Groq 장애 등). 401은 프론트가 로그아웃 신호로 쓰므로 503으로 돌려준다
