@@ -20,6 +20,7 @@ type Candidate = {
   category: string | null;
   status: 'ACTIVE' | 'CANCELLING' | 'CANCELLED';
   amount: number | null;
+  amountEdited: boolean; // amount가 사용자가 직접 입력(또는 직접 등록)한 금액
   currency: string | null;
   nextBillingOn: string | null;
   cycle: Cycle | null;
@@ -122,13 +123,18 @@ export default function CalendarPage() {
 
   useEffect(load, [load]);
 
+  // 창이 열릴 때 한 번만 서비스명 칸에 커서를 둔다(입력할 때마다 하면 금액 칸에서 커서가 튄다)
+  const modalOpen = form !== null;
   useEffect(() => {
-    if (!form) return;
+    if (!modalOpen) return;
     nameRef.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setForm(null);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [form]);
+  }, [modalOpen]);
+
+  // 바깥(어두운 영역)에서 누르고 뗐을 때만 닫는다. 창 안에서 글자를 드래그하다 바깥에서 놓아도 닫히지 않게
+  const pressedOnBackdrop = useRef(false);
 
   // 보이는 달력 범위 안의 일정: 실제 결제, 직접 등록한 결제일(실제 결제와 3일 안에 겹치면 뺌), 감지한 구독의 결제 예정
   const events = useMemo<EventInput[]>(() => {
@@ -146,7 +152,10 @@ export default function CalendarPage() {
     for (const c of candidates) {
       const paid = c.payments.map((p) => p.date);
       for (const p of c.payments) {
-        if (p.date >= range.from && p.date < range.to) push(c, p.date, 'paid', p.amount, p.currency);
+        if (p.date < range.from || p.date >= range.to) continue;
+        // 금액 없는 영수증은 직접 입력한 금액으로 보여준다(대시보드·지출 분석과 같은 규칙)
+        const entered = p.amount === null && c.amountEdited;
+        push(c, p.date, 'paid', entered ? c.amount : p.amount, entered ? c.currency : p.currency);
       }
       if (c.status !== 'ACTIVE') continue;
       if (c.registration) {
@@ -323,15 +332,16 @@ export default function CalendarPage() {
       )}
 
       {form && (
-        <div className="cal-modal-backdrop" onClick={() => setForm(null)}>
-          <form
-            className="card cal-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="cal-modal-title"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={save}
-          >
+        <div
+          className="cal-modal-backdrop"
+          onMouseDown={(e) => {
+            pressedOnBackdrop.current = e.target === e.currentTarget;
+          }}
+          onClick={(e) => {
+            if (pressedOnBackdrop.current && e.target === e.currentTarget) setForm(null);
+          }}
+        >
+          <form className="card cal-modal" role="dialog" aria-modal="true" aria-labelledby="cal-modal-title" onSubmit={save}>
             <div className="card-title" id="cal-modal-title">
               {form.mode === 'new' ? '구독 추가' : form.mode === 'registered' ? '구독 수정' : '구독 정보 직접 입력'}
             </div>
