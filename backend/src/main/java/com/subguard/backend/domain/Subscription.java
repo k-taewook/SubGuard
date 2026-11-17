@@ -7,6 +7,7 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "subscriptions")
@@ -33,6 +34,14 @@ public class Subscription {
     @Column(name = "billing_day")
     private Integer billingDay;
 
+    // 직접 등록한 구독의 결제 주기(없으면 등록한 구독이 아님)와 기준 결제일. 기준일부터 주기마다 결제된다
+    @Enumerated(EnumType.STRING)
+    @Column(name = "billing_cycle")
+    private BillingCycle billingCycle;
+
+    @Column(name = "billing_anchor")
+    private LocalDate billingAnchor;
+
     private String category;
 
     @Enumerated(EnumType.STRING)
@@ -45,6 +54,11 @@ public class Subscription {
 
     @Column(name = "confidence")
     private Double confidence;
+
+    // 사용자가 표시한 이용 빈도. 해지 추천('거의 안 씀')에 쓴다
+    @Enumerated(EnumType.STRING)
+    @Column(name = "usage_level")
+    private UsageLevel usageLevel;
 
     // 구독 목록에서 숨긴 시각. 이후에 새 결제가 들어오면 다시 보여준다
     @Column(name = "hidden_at")
@@ -62,5 +76,13 @@ public class Subscription {
 
     public enum DetectionSource {
         EMAIL, CSV, MANUAL, CHATBOT
+    }
+
+    public enum BillingCycle {
+        WEEKLY, MONTHLY, QUARTERLY, YEARLY
+    }
+
+    public enum UsageLevel {
+        OFTEN, SOMETIMES, RARELY
     }
 }

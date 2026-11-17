@@ -337,3 +337,103 @@
   flex-basis: 100%;
   font-size: 12px;
 }
+
+.sub-registered,
+.sub-rarely {
+  margin-left: 6px;
+  border-radius: 6px;
+  padding: 1px 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sub-registered {
+  background: var(--ice);
+  color: var(--navy);
+}
+
+.sub-rarely {
+  background: #fdecea;
+  color: var(--danger);
+}
+
+.sub-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.sub-usage-button {
+  border: 1px solid var(--border);
+  background: #fff;
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-size: 13px;
+}
+
+.sub-usage-button.selected {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+
+.rec-list,
+.rec-services {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rec-item {
+  padding: 14px 16px;
+  border-left: 4px solid var(--secondary);
+  background: var(--bg);
+  border-radius: 8px;
+}
+
+.rec-item + .rec-item {
+  margin-top: 10px;
+}
+
+.rec-rarely_used {
+  border-left-color: var(--danger);
+}
+
+.rec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.rec-badge {
+  border-radius: 6px;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--ice);
+  color: var(--navy);
+}
+
+.rec-saving {
+  margin-left: auto;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.rec-services li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0 0;
+  font-size: 14px;
+}
+
+.rec-services a {
+  color: var(--primary);
+  font-weight: 500;
+  white-space: nowrap;
+}

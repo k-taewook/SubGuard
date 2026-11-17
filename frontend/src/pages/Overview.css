@@ -238,3 +238,13 @@
   font-weight: 700;
   color: var(--primary);
 }
+
+/* 해지 추천 안내(구독 목록으로 이동) */
+.rec-banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  border-left: 4px solid var(--secondary);
+}

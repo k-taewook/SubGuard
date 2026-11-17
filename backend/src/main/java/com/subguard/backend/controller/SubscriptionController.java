@@ -1,13 +1,16 @@
 package com.subguard.backend.controller;
 
 import com.subguard.backend.ai.AiServiceUnavailableException;
+import com.subguard.backend.domain.Subscription;
 import com.subguard.backend.domain.User;
 import com.subguard.backend.service.UserService;
+import com.subguard.backend.subscription.RecommendationService;
 import com.subguard.backend.subscription.SubscriptionCandidateService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +19,8 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -24,10 +29,13 @@ public class SubscriptionController {
 
     private final UserService userService;
     private final SubscriptionCandidateService candidateService;
+    private final RecommendationService recommendationService;
 
-    public SubscriptionController(UserService userService, SubscriptionCandidateService candidateService) {
+    public SubscriptionController(UserService userService, SubscriptionCandidateService candidateService,
+                                  RecommendationService recommendationService) {
         this.userService = userService;
         this.candidateService = candidateService;
+        this.recommendationService = recommendationService;
     }
 
     @GetMapping("/candidates")
@@ -75,6 +83,51 @@ public class SubscriptionController {
             candidateService.assign(user, request.source(), request.amount(), request.target().strip());
         }
         return ResponseEntity.noContent().build();
+    }
+
+    // 캘린더 수동 등록: anchor(기준 결제일)부터 cycle마다 amount원. previousName은 이름을 바꿔 고칠 때 예전 이름
+    public record RegistrationRequest(@Size(max = 255) String previousName,
+                                      @NotBlank @Size(max = 255) String name,
+                                      @NotNull @DecimalMin("0") @DecimalMax("9999999999.99") BigDecimal amount,
+                                      @NotNull Subscription.BillingCycle cycle,
+                                      @NotNull LocalDate anchor,
+                                      @Size(max = 50) String category) {
+    }
+
+    // 직접 등록하거나 고친다. 정규화해 저장한 이름을 돌려준다(넷플릭스 → Netflix)
+    @PutMapping("/registration")
+    public Map<String, String> register(Authentication authentication, @Valid @RequestBody RegistrationRequest request) {
+        User user = userService.current((OAuth2User) authentication.getPrincipal());
+        String saved = candidateService.register(user, request.previousName(), request.name().strip(), request.amount(),
+                request.cycle(), request.anchor(), request.category());
+        return Map.of("name", saved);
+    }
+
+    // 직접 등록을 지운다. 메일·거래 데이터로 감지된 구독은 그대로 남는다
+    @DeleteMapping("/registration")
+    public ResponseEntity<Void> unregister(Authentication authentication, @RequestParam @NotBlank String name) {
+        User user = userService.current((OAuth2User) authentication.getPrincipal());
+        candidateService.unregister(user, name);
+        return ResponseEntity.noContent().build();
+    }
+
+    // usage가 null이면 표시를 지운다
+    public record UsageRequest(@NotBlank @Size(max = 255) String name, Subscription.UsageLevel usage) {
+    }
+
+    // 이용 빈도 표시(자주 씀·가끔·거의 안 씀). '거의 안 씀'은 해지 추천에 올라간다
+    @PutMapping("/usage")
+    public ResponseEntity<Void> setUsage(Authentication authentication, @Valid @RequestBody UsageRequest request) {
+        User user = userService.current((OAuth2User) authentication.getPrincipal());
+        candidateService.setUsage(user, request.name(), request.usage());
+        return ResponseEntity.noContent().build();
+    }
+
+    // 해지 추천: 거의 안 쓰는 구독, 다른 구독에 포함된 구독, 같은 종류 구독 여러 개
+    @GetMapping("/recommendations")
+    public List<RecommendationService.Recommendation> recommendations(Authentication authentication) {
+        User user = userService.current((OAuth2User) authentication.getPrincipal());
+        return recommendationService.recommendations(user);
     }
 
     @ExceptionHandler(AiServiceUnavailableException.class)

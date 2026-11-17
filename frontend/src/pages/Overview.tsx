@@ -68,6 +68,7 @@ type Summary = {
   changes: ChangeItem[];
   alerts: Alert[];
   trend: MonthTotal[]; // 이번 달을 포함한 최근 6개월(지출 분석 화면과 같은 계산)
+  recommendationCount: number; // 해지 추천 건수(구독 목록에서 자세히)
 };
 
 const CYCLE_LABEL: Record<Cycle, string> = { WEEKLY: '매주', MONTHLY: '매월', QUARTERLY: '3개월마다', YEARLY: '매년' };
@@ -240,6 +241,16 @@ export default function Overview() {
                 구독마다 지난달 결제 금액과 이번 달 금액(결제 완료 + 이번 달 안에 남은 결제 예정)을 비교했습니다. 모두 더하면 전월 대비
                 금액({signedWon(summary.change)})이 됩니다.
               </p>
+            </div>
+          )}
+
+          {summary.recommendationCount > 0 && (
+            <div className="card overview-next rec-banner">
+              <span>
+                <strong>해지 추천 {summary.recommendationCount}건</strong>
+                <span className="muted"> · 거의 안 쓰거나 겹치는 구독이 있습니다.</span>
+              </span>
+              <Link to="/subscriptions">구독 목록에서 보기 →</Link>
             </div>
           )}
 

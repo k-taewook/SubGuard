@@ -1,4 +1,4 @@
-// 메일·CSV에서 찾은 구독 후보(정규화된 서비스명·금액·다음 결제일·감지 신뢰도)와 가맹점명 정규화 전/후를 보여주는 화면
+// 메일·CSV에서 찾은 구독 후보(정규화된 서비스명·금액·다음 결제일·감지 신뢰도)와 가맹점명 정규화 전/후, 해지 추천을 보여주는 화면
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -10,6 +10,31 @@ type Source = 'EMAIL' | 'CSV';
 type Status = 'ACTIVE' | 'CANCELLING' | 'CANCELLED';
 
 type Cycle = 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
+
+// 사용자가 표시한 이용 빈도. '거의 안 씀'은 해지 추천에 올라간다
+type Usage = 'OFTEN' | 'SOMETIMES' | 'RARELY';
+
+const USAGE_LABEL: Record<Usage, string> = { OFTEN: '자주 씀', SOMETIMES: '가끔', RARELY: '거의 안 씀' };
+
+// 캘린더에서 직접 등록한 내용(anchor부터 cycle마다 결제)
+type Registration = { name: string; amount: number | null; cycle: Cycle; anchor: string; category: string | null };
+
+// 해지 추천: 거의 안 씀 / 다른 구독에 포함 / 같은 종류 여러 개. monthlySaving은 해지하면 아낄 수 있는 월 금액(원)
+type RecommendationType = 'RARELY_USED' | 'INCLUDED' | 'SAME_CATEGORY';
+
+type Recommendation = {
+  type: RecommendationType;
+  title: string;
+  detail: string;
+  services: { name: string; category: string | null; monthlyAmount: number | null; usage: Usage | null; cancelUrl: string | null }[];
+  monthlySaving: number | null;
+};
+
+const RECOMMENDATION_LABEL: Record<RecommendationType, string> = {
+  RARELY_USED: '거의 안 씀',
+  INCLUDED: '포함 중복',
+  SAME_CATEGORY: '같은 종류',
+};
 
 type Candidate = {
   name: string;
@@ -34,6 +59,8 @@ type Candidate = {
   monthlyAmount: number | null;
   payments: { date: string; amount: number | null; currency: string | null }[];
   known: boolean;
+  registration: Registration | null;
+  usage: Usage | null;
 };
 
 // 미확인 결제 확인: 구독 목록의 이름(source)을 어떤 서비스(target)라고 직접 지정한 것. amount가 있으면 그 금액의 결제만
@@ -108,11 +135,16 @@ export default function Subscriptions() {
   const [assignAmount, setAssignAmount] = useState('');
   const [assignError, setAssignError] = useState<string | null>(null);
   const [rates, setRates] = useState<Rates>({ krwPerUnit: {}, date: null });
+  const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
 
   const load = useCallback(() => {
-    apiGet<Result>('/api/subscriptions/candidates')
-      .then((data) => {
+    Promise.all([
+      apiGet<Result>('/api/subscriptions/candidates'),
+      apiGet<Recommendation[]>('/api/subscriptions/recommendations'),
+    ])
+      .then(([data, recs]) => {
         setResult(data);
+        setRecommendations(recs);
         setError(null);
       })
       .catch((e) => {
@@ -179,6 +211,17 @@ export default function Subscriptions() {
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) navigate('/login', { replace: true });
       setAssignError(e instanceof Error ? e.message : '저장하지 못했습니다.');
+    }
+  };
+
+  // 이용 빈도를 표시한다. 같은 버튼을 다시 누르면 표시를 지운다
+  const saveUsage = async (name: string, usage: Usage | null) => {
+    try {
+      await apiPut('/api/subscriptions/usage', { name, usage });
+      load();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) navigate('/login', { replace: true });
+      setError(e instanceof Error ? e.message : '저장하지 못했습니다.');
     }
   };
 
@@ -253,6 +296,47 @@ export default function Subscriptions() {
           </div>
 
           <section className="card sub-table-card">
+            <div className="card-title">해지 추천{recommendations.length > 0 && ` ${recommendations.length}건`}</div>
+            {recommendations.length === 0 ? (
+              <p className="muted sub-desc">
+                지금은 해지 추천이 없습니다. 구독을 눌러 이용 빈도를 '거의 안 씀'으로 표시하면 해지 추천에 올라가고, 같은 종류(영상·음악·클라우드·AI·도서)
+                구독이 여러 개이거나 다른 구독에 포함된 구독도 찾아 드립니다.
+              </p>
+            ) : (
+              <ul className="rec-list">
+                {recommendations.map((r) => (
+                  <li key={r.title} className={`rec-item rec-${r.type.toLowerCase()}`}>
+                    <div className="rec-head">
+                      <span className="rec-badge">{RECOMMENDATION_LABEL[r.type]}</span>
+                      <strong>{r.title}</strong>
+                      {r.monthlySaving !== null && <span className="rec-saving">월 {money(r.monthlySaving, 'KRW')} 절약</span>}
+                    </div>
+                    <div className="muted">{r.detail}</div>
+                    <ul className="rec-services">
+                      {r.services.map((s) => (
+                        <li key={s.name}>
+                          <span>
+                            {s.name}
+                            {s.monthlyAmount !== null && <span className="muted"> · 월 {money(s.monthlyAmount, 'KRW')}</span>}
+                            {s.usage && <span className="muted"> · {USAGE_LABEL[s.usage]}</span>}
+                          </span>
+                          {s.cancelUrl ? (
+                            <a href={s.cancelUrl} target="_blank" rel="noopener noreferrer">
+                              해지 페이지 ↗
+                            </a>
+                          ) : (
+                            <span className="muted">앱·웹의 '구독 관리'에서 해지</span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="card sub-table-card">
             <div className="card-title">구독 후보</div>
             <p className="muted sub-desc">
               메일 영수증과 CSV 결제를 같은 서비스끼리 묶고, 결제 간격으로 주기(매주·매월·3개월·매년)를 판별해 다음 결제일을 예측합니다.
@@ -287,6 +371,8 @@ export default function Subscriptions() {
                               <div className="sub-name">{c.name}</div>
                               {c.category && <span className="sub-category">{c.category}</span>}
                               {c.category === STORE_CATEGORY && <span className="sub-unknown">서비스 미확인</span>}
+                              {c.registration && <span className="sub-registered">직접 등록</span>}
+                              {c.usage === 'RARELY' && <span className="sub-rarely">거의 안 씀</span>}
                               {needsConfirm(c) && (
                                 <button
                                   type="button"
@@ -390,12 +476,40 @@ export default function Subscriptions() {
                               <strong>근거</strong> {c.reasons.join(' · ')}
                             </div>
                             <div>
-                              <strong>출처</strong> {c.sources.map((s) => SOURCE_LABEL[s]).join(' · ')} · 결제 {c.paymentCount}건
+                              <strong>출처</strong> {[...c.sources.map((s) => SOURCE_LABEL[s]), ...(c.registration ? ['직접 등록'] : [])].join(' · ')} · 결제 {c.paymentCount}건
                               {c.lastPaidOn && ` · 마지막 결제 ${c.lastPaidOn}`}
                             </div>
-                            <div>
-                              <strong>묶인 원래 이름</strong> {c.rawNames.join(', ')}
-                            </div>
+                            {c.rawNames.length > 0 && (
+                              <div>
+                                <strong>묶인 원래 이름</strong> {c.rawNames.join(', ')}
+                              </div>
+                            )}
+                            {c.registration && (
+                              <div>
+                                <strong>직접 등록</strong> {c.registration.anchor}부터 {cycleLabel(c.registration.cycle, c.registration.anchor)}
+                                {c.registration.amount !== null && ` · ${money(c.registration.amount, 'KRW')}`} ·{' '}
+                                <Link to="/calendar" onClick={(e) => e.stopPropagation()}>
+                                  캘린더에서 수정 →
+                                </Link>
+                              </div>
+                            )}
+                            {c.status === 'ACTIVE' && (
+                              <div className="sub-usage" onClick={(e) => e.stopPropagation()}>
+                                <strong>이용 빈도</strong>
+                                {(Object.keys(USAGE_LABEL) as Usage[]).map((u) => (
+                                  <button
+                                    key={u}
+                                    type="button"
+                                    className={`sub-usage-button${c.usage === u ? ' selected' : ''}`}
+                                    aria-pressed={c.usage === u}
+                                    onClick={() => saveUsage(c.name, c.usage === u ? null : u)}
+                                  >
+                                    {USAGE_LABEL[u]}
+                                  </button>
+                                ))}
+                                <span className="muted">'거의 안 씀'으로 표시하면 해지 추천에 올라갑니다.</span>
+                              </div>
+                            )}
                             {c.category === STORE_CATEGORY && (
                               <div className="muted">
                                 App Store·Google Play 대리 결제는 메일에 어떤 앱인지 적혀 있지 않아, 같은 금액·주기의 구독이 하나뿐일 때만

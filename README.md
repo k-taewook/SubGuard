@@ -20,8 +20,9 @@ docker exec -i mysql-container mysql -u root -p<비밀번호> < db/migrations/00
 docker exec -i mysql-container mysql -u root -p<비밀번호> < db/migrations/004_email_mail_type.sql
 docker exec -i mysql-container mysql -u root -p<비밀번호> < db/migrations/005_subscription_hidden.sql
 docker exec -i mysql-container mysql -u root -p<비밀번호> < db/migrations/006_merchant_mapping_user.sql
+docker exec -i mysql-container mysql -u root -p<비밀번호> < db/migrations/007_subscription_registration.sql
 ```
-명령은 저장소 최상위(`SubGuard`) 폴더에서 실행한다. 003은 7주차에 추가된 추출 결과 열(가맹점·금액·결제일), 004는 메일 종류 열, 005는 구독 목록 숨김 열(`subscriptions.hidden_at`, 직접 입력 금액 NULL 허용), 006은 미확인 결제 직접 지정을 사용자별·금액별로 저장하는 열(`merchant_mapping.user_id`·`amount`)이다. 기존 데이터는 지우지 않고 열만 추가한다. 적용하지 않으면 backend가 시작되지 않는다(`ddl-auto=validate`).
+명령은 저장소 최상위(`SubGuard`) 폴더에서 실행한다. 003은 7주차에 추가된 추출 결과 열(가맹점·금액·결제일), 004는 메일 종류 열, 005는 구독 목록 숨김 열(`subscriptions.hidden_at`, 직접 입력 금액 NULL 허용), 006은 미확인 결제 직접 지정을 사용자별·금액별로 저장하는 열(`merchant_mapping.user_id`·`amount`), 007은 캘린더 직접 등록의 결제 주기·기준 결제일과 이용 빈도 열(`subscriptions.billing_cycle`·`billing_anchor`·`usage_level`)이다. 기존 데이터는 지우지 않고 열만 추가한다. 적용하지 않으면 backend가 시작되지 않는다(`ddl-auto=validate`).
 
 ### backend
 처음 한 번 `backend/.env.example`을 `backend/.env`로 복사해 DB 계정과 Google 클라이언트 값을 채운다. `.env`는 git에 올라가지 않으며, 실행할 때 자동으로 읽힌다(같은 이름의 환경변수를 주면 그 값이 우선).
@@ -87,6 +88,18 @@ python -m pytest   # 테스트
 - 앱마켓 대리 결제(카카오페이 영수증의 "App Store & Apple Music: 10.09 구입 항목", 카드 명세서의 "APPLE.COM/BILL", Google Play)는 어떤 앱의 결제인지 적혀 있지 않아 'App Store'·'Google Play'(카테고리 앱마켓)로 둔다(상품명 속 'Apple Music' 글자로 오인하지 않음). 금액이 모두 같고 결제를 합치면 매월 간격으로 이어지는 사전 구독이 하나뿐이면 그 구독에 합치고(예: 첫 결제 Apple 영수증의 톡클라우드 + 다음 달부터 카카오페이 App Store 결제), 같은 조건의 구독이 둘 이상이면 '서비스 미확인'으로 남긴다. 사전에 없는 가게는 이 규칙에 쓰지 않는다.
 - 미확인 결제 확인: 사전에 없는 이름이나 App Store '서비스 미확인' 후보에 '서비스 지정'을 누르면 어떤 서비스인지 고르거나 입력할 수 있다. App Store는 금액별로 지정한다. 지정은 `merchant_mapping`에 사용자별로 저장되고(`PUT /api/subscriptions/mapping`, 서비스명을 비우면 취소), 다음부터 같은 이름(·금액)의 결제가 자동으로 그 서비스로 묶인다. 직접 지정한 서비스는 결제가 한 번뿐이어도 후보로 보인다(신뢰도 +40). 지정한 이름도 정규화한다("아이클라우드" → iCloud).
 - ai-service가 꺼져 있으면 정규화·주기 판별을 할 수 없어 안내 문구를 보여준다.
+- 이용 빈도: 구독을 눌러 '자주 씀·가끔·거의 안 씀'을 표시한다(`PUT /api/subscriptions/usage`, 같은 MANUAL 행의 `usage_level`).
+- 해지 추천(`GET /api/subscriptions/recommendations`, `subscription/RecommendationService.java`): 이용 중인 구독 중 다음을 찾아 구독 목록 맨 위에 보여준다. 대시보드에는 건수와 바로 가기만 보여준다.
+  - 거의 안 쓰는 구독: 이용 빈도를 '거의 안 씀'으로 표시한 것. 해지하면 월 환산 금액만큼 아낀다.
+  - 다른 구독에 포함: YouTube Premium에 YouTube Music, Google AI Pro에 Google One 저장공간이 포함되어 있어 둘 다 결제 중이면 포함된 쪽.
+  - 같은 종류 여러 개: 영상·음악·클라우드·AI·도서 중 같은 카테고리 구독이 2개 이상. '자주 씀'으로 표시한 구독은 남기고(표시가 없으면 가장 비싼 하나를 남긴다고 보고) 아낄 수 있는 최소 금액을 보여준다. 통신·멤버십 등은 서로 다른 혜택이라 보지 않는다.
+  - 해지 링크(`subscription/CancelLinks.java`): 계정·구독 관리 페이지로 이어지는 것을 확인한 서비스만 넣었다(Netflix·YouTube·Disney+·Spotify·Apple·Google Play·Google One·Microsoft·Adobe·Dropbox·ChatGPT·Claude 등). App Store·Google Play로 결제한 구독은 앱마켓의 구독 관리 페이지로 연결하고, 주소를 확인하지 못한 서비스는 "앱·웹의 '구독 관리'에서 해지"로 안내한다.
+
+### 수동 등록 (캘린더)
+- FullCalendar 월 달력에 결제한 날(메일·CSV), 자동 감지한 구독의 결제 예정일, 직접 등록한 결제일을 구분해 보여준다.
+- 날짜를 누르면 그날을 첫 결제일로 구독을 추가하고(서비스명·금액·결제 주기·첫 결제일·카테고리), 일정을 누르면 수정한다. "직접 등록한 구독" 목록에서 수정·삭제할 수 있다.
+- `PUT /api/subscriptions/registration`(등록·수정), `DELETE /api/subscriptions/registration?name=`(삭제). `subscriptions` 테이블의 MANUAL 행에 `billing_cycle`·`billing_anchor`로 저장한다. 이름은 정규화해 저장하므로("넷플릭스" → Netflix) 메일·CSV로 감지된 같은 구독과 하나로 합쳐지고, 등록한 금액·주기·결제일이 우선한다. 감지된 구독이 없으면 등록 정보만으로 구독 후보가 된다(신뢰도 99, '직접 등록한 구독').
+- 다음 결제일은 첫 결제일부터 주기마다 세어 정한다(1월 31일 매월 → 2월 28일 → 3월 31일). 등록한 구독은 구독 목록·대시보드(이번 달 결제 예정)·지출 분석에도 반영된다. 삭제하면 등록 정보만 지우고 메일·거래 데이터로 감지된 구독은 그대로 남는다.
 
 ### 대시보드
 - 이상결제 알림: ai-service `POST /anomalies`가 구독별 결제 시계열로 최근 60일 안의 이상결제를 찾는다. 심각도는 확인 필요·주의·알림 세 단계다.
@@ -100,6 +113,7 @@ python -m pytest   # 테스트
 - 전월 대비 변동 근거(`changes`): 구독마다 지난달 결제 금액과 이번 달 금액(결제 완료 + 이번 달 안에 남은 결제 예정)을 비교해 달라진 구독만 이유와 함께 보여준다(구독 해지·새 구독·지난달 결제 없음·이번 달 결제 없음·금액 변경). 모두 더하면 전월 대비 금액이 되고, 대시보드의 '변동 근거 보기'를 누르면 펼쳐진다.
 - 외화 결제(USD 등)는 오늘 환율로 원화로 바꿔 합계에 넣는다(구독 목록의 월 환산 합계도 같음). 환율은 Frankfurter(유럽중앙은행 기준 환율, 무료·API 키 없음, `https://api.frankfurter.dev`)에서 받아 backend가 6시간 동안 기억하고(`subscription/ExchangeRateService.java`), 받지 못하면 마지막 환율을, 한 번도 받지 못했으면 외화를 통화별로 따로 보여준다. 금액 없는 영수증은 직접 입력한 금액이 있으면 그 금액으로 세고, 없으면 "금액 모름"으로 건수만 보여준다.
 - 최근 6개월 추이(`trend`): 대시보드에 월별 구독 지출 막대(이번 달은 옅은 색 = 예상)를 보여주고 '지출 분석 보기'로 이어진다.
+- 해지 추천 건수(`recommendationCount`): 추천이 있으면 대시보드에 건수와 '구독 목록에서 보기'를 보여준다.
 
 ### 지출 분석
 - `GET /api/dashboard/spending`: 이번 달을 포함한 최근 6개월의 구독 지출을 월별·카테고리별·서비스별로 나눈다(`subscription/SpendingService.java`). 대상은 구독 후보로 묶인 결제뿐이고(일반 지출 제외), 이번 달은 대시보드와 같이 결제 완료 + 이번 달 안에 남은 결제 예정이라 두 화면의 숫자가 같다.

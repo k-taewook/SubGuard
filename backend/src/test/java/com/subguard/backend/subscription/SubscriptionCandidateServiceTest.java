@@ -512,4 +512,64 @@ class SubscriptionCandidateServiceTest {
         assertEquals("앱마켓", store.category());
         assertFalse(store.known());
     }
+
+    private static SubscriptionCandidateService.Result runWith(List<Evidence> evidence,
+                                                              Map<String, SubscriptionCandidateService.Registration> registrations,
+                                                              Map<String, String> usage) {
+        return SubscriptionCandidateService.compute(new ArrayList<>(evidence), NORMALIZED, TODAY, Map.of(), Map.of(),
+                List.of(), registrations, usage, FAKE);
+    }
+
+    @Test
+    void nextOccurrenceCountsFromAnchorWithoutDriftingAtMonthEnd() {
+        LocalDate anchor = LocalDate.of(2026, 1, 31);
+        assertEquals(LocalDate.of(2026, 2, 28), SubscriptionCandidateService.nextOccurrence(anchor, "MONTHLY", LocalDate.of(2026, 2, 15)));
+        // 2월 28일 뒤에도 31일로 돌아온다(30일로 밀리지 않음)
+        assertEquals(LocalDate.of(2026, 3, 31), SubscriptionCandidateService.nextOccurrence(anchor, "MONTHLY", LocalDate.of(2026, 3, 10)));
+        assertEquals(LocalDate.of(2026, 9, 22), SubscriptionCandidateService.nextOccurrence(LocalDate.of(2026, 9, 1), "WEEKLY", TODAY));
+        assertEquals(LocalDate.of(2027, 3, 5), SubscriptionCandidateService.nextOccurrence(LocalDate.of(2025, 3, 5), "YEARLY", TODAY));
+        // 기준일이 미래면 그날이 첫 결제
+        assertEquals(LocalDate.of(2026, 10, 1), SubscriptionCandidateService.nextOccurrence(LocalDate.of(2026, 10, 1), "MONTHLY", TODAY));
+    }
+
+    @Test
+    void registrationWithoutPaymentsBecomesCandidate() {
+        var gym = new SubscriptionCandidateService.Registration("동네헬스장", new BigDecimal("50000"), "MONTHLY",
+                LocalDate.of(2026, 1, 31), "기타");
+        Candidate c = find(runWith(List.of(), Map.of("동네헬스장", gym), Map.of()), "동네헬스장");
+
+        assertNotNull(c);
+        assertEquals(99, c.confidence());
+        assertEquals(new BigDecimal("50000"), c.amount());
+        assertTrue(c.amountEdited());
+        assertEquals("KRW", c.currency());
+        assertEquals("MONTHLY", c.cycle());
+        assertEquals(new BigDecimal("50000"), c.monthlyAmount());
+        assertEquals(LocalDate.of(2026, 9, 30), c.nextBillingOn());
+        assertFalse(c.nextBillingEstimated());
+        assertEquals(0, c.paymentCount());
+        assertEquals("기타", c.category());
+        assertTrue(c.known());
+        assertEquals(gym, c.registration());
+        assertTrue(c.reasons().contains("직접 등록한 구독 (매월)"));
+    }
+
+    @Test
+    void registrationMergesIntoDetectedSubscriptionByNormalizedName() {
+        List<Evidence> evidence = List.of(csv("넷플릭스", "2026-08-03", "13500"), csv("넷플릭스", "2026-09-03", "13500"));
+        // 한글 이름으로 등록해도 정규화하면 감지된 Netflix와 같은 구독이다
+        var netflix = new SubscriptionCandidateService.Registration("넷플릭스", new BigDecimal("17000"), "MONTHLY",
+                LocalDate.of(2026, 9, 15), null);
+        SubscriptionCandidateService.Result result = runWith(evidence, Map.of("넷플릭스", netflix), Map.of("Netflix", "RARELY"));
+
+        assertEquals(1, result.candidates().stream().filter(c -> c.name().equals("Netflix")).count());
+        Candidate c = find(result, "Netflix");
+        assertEquals(new BigDecimal("17000"), c.amount());
+        assertEquals(2, c.paymentCount());
+        assertEquals("영상", c.category());
+        // 등록한 기준일(9/15)이 지났으므로 다음 달 15일
+        assertEquals(LocalDate.of(2026, 10, 15), c.nextBillingOn());
+        assertEquals(99, c.confidence());
+        assertEquals("RARELY", c.usage());
+    }
 }

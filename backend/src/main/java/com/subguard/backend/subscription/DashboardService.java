@@ -54,13 +54,15 @@ public class DashboardService {
     // change·changeRate는 이번 달 예상 금액과 지난달 결제 금액의 차이(지난달 결제가 없으면 changeRate는 null),
     // changes는 그 차이를 구독별로 나눈 근거(차이가 큰 순, 모두 더하면 change)
     // trend는 이번 달을 포함한 최근 6개월 구독 지출(지출 분석 화면과 같은 계산, 이번 달은 expectedThisMonth와 같음)
+    // recommendationCount는 해지 추천 건수(구독 목록 화면에서 자세히 보여줌)
     public record Summary(YearMonth month, BigDecimal paidThisMonth, BigDecimal remainingThisMonth,
                           BigDecimal expectedThisMonth, BigDecimal lastMonth, BigDecimal change, Double changeRate,
                           Map<String, BigDecimal> foreignThisMonth, Map<String, BigDecimal> convertedThisMonth,
                           Map<String, BigDecimal> exchangeRates, LocalDate exchangeRateDate,
                           int unknownAmountPayments, int activeCount, int cancellingCount,
                           BigDecimal monthlyEquivalent, List<Upcoming> upcoming, List<ChangeItem> changes,
-                          List<AiServiceClient.Alert> alerts, List<SpendingService.MonthTotal> trend) {
+                          List<AiServiceClient.Alert> alerts, List<SpendingService.MonthTotal> trend,
+                          int recommendationCount) {
     }
 
     public Summary summary(User user) {
@@ -214,7 +216,8 @@ public class DashboardService {
         int cancelling = (int) candidates.stream().filter(c -> c.status() == Status.CANCELLING).count();
         return new Summary(month, paid, remaining, expected, last, change, changeRate, foreign, converted, usedRates,
                 usedRates.isEmpty() ? null : fx.date(), unknown, active, cancelling, monthlyEquivalent, upcoming, changes, alerts,
-                SpendingService.compute(candidates, today, fx).months());
+                SpendingService.compute(candidates, today, fx).months(),
+                RecommendationService.compute(candidates, rates).size());
     }
 
     // 구독 하나의 금액이 왜 달라졌는지. 이번 달이 0이면 해지했거나 아직 이번 달 결제가 없는 것,

@@ -1,0 +1,224 @@
+.cal-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.cal-card + .cal-card {
+  margin-top: 24px;
+}
+
+.cal-hint {
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+.cal-hint a {
+  color: var(--primary);
+  font-weight: 500;
+}
+
+/* 일정 종류: 결제됨(진한 남색), 결제 예정(테두리만), 직접 등록(파랑) */
+.cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.cal-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cal-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.cal-dot.cal-paid,
+.fc .fc-event.cal-paid {
+  background: var(--navy);
+  border-color: var(--navy);
+}
+
+.cal-dot.cal-upcoming {
+  background: #fff;
+  border: 1.5px dashed var(--secondary);
+}
+
+.fc .fc-event.cal-upcoming {
+  background: #fff;
+  border: 1.5px dashed var(--secondary);
+}
+
+.fc .fc-event.cal-upcoming .fc-event-title {
+  color: var(--secondary);
+}
+
+.cal-dot.cal-registered,
+.fc .fc-event.cal-registered {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.fc .fc-event {
+  cursor: pointer;
+  font-size: 12px;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.fc .fc-event .fc-event-title {
+  color: #fff;
+  font-weight: 500;
+  /* 긴 서비스명·금액이 잘리지 않게 줄바꿈 */
+  white-space: normal;
+  word-break: keep-all;
+}
+
+.fc .fc-daygrid-day {
+  cursor: pointer;
+}
+
+.fc .fc-daygrid-day:hover {
+  background: var(--bg);
+}
+
+.fc .fc-day-today {
+  background: #eef5fb !important;
+}
+
+.fc .fc-toolbar-title {
+  font-size: 20px;
+  color: var(--navy);
+}
+
+.fc .fc-button-primary {
+  background: #fff;
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.fc .fc-button-primary:not(:disabled):hover,
+.fc .fc-button-primary:not(:disabled).fc-button-active {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.fc .fc-button-primary:disabled {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.fc .fc-col-header-cell-cushion,
+.fc .fc-daygrid-day-number {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.cal-registered-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.cal-registered-list li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+}
+
+.cal-registered-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.cal-registered-amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-registered-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.cal-registered-actions .btn-secondary,
+.cal-modal-actions .btn-secondary {
+  padding: 6px 12px;
+}
+
+.cal-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(27, 36, 48, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 10;
+}
+
+.cal-modal {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cal-modal .card-title {
+  margin-bottom: 0;
+}
+
+.cal-modal-desc {
+  margin: 0;
+  font-size: 13px;
+}
+
+.cal-modal label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cal-modal input,
+.cal-modal select {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 400;
+}
+
+.cal-modal-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.cal-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.cal-delete {
+  margin-right: auto;
+  color: var(--danger);
+}

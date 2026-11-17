@@ -30,10 +30,15 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     -- 사용자가 직접 입력한 금액(없을 수 있음). 구독 목록에서 숨긴 항목은 hidden_at에 숨긴 시각
     amount DECIMAL(12, 2) NULL,
     billing_day INT,
+    -- 직접 등록한 구독: billing_anchor부터 billing_cycle마다 결제(billing_cycle이 없으면 등록한 구독이 아님)
+    billing_cycle ENUM('WEEKLY', 'MONTHLY', 'QUARTERLY', 'YEARLY') NULL,
+    billing_anchor DATE NULL,
     category VARCHAR(50),
     status ENUM('ACTIVE', 'CANCELLED') NOT NULL DEFAULT 'ACTIVE',
     detection_source ENUM('EMAIL', 'CSV', 'MANUAL', 'CHATBOT') NOT NULL DEFAULT 'MANUAL',
     confidence DOUBLE,
+    -- 사용자가 표시한 이용 빈도(해지 추천에 사용): OFTEN 자주 씀, SOMETIMES 가끔, RARELY 거의 안 씀
+    usage_level ENUM('OFTEN', 'SOMETIMES', 'RARELY') NULL,
     hidden_at TIMESTAMP NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
