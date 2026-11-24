@@ -8,7 +8,7 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
 
 이 저장소는 이메일·거래내역 기반 AI 구독 자동탐지 및 이상결제 관리 플랫폼(SubGuard)이며, 서비스별로 디렉터리가 분리되어 있다.
 
-- `backend/`: Spring Boot(Java, Maven) API 서버. 인증(Google OAuth2), 구독/결제이력 CRUD, MySQL 연동.
+- `backend/`: Spring Boot(Java, Maven) API 서버. 인증(Google OAuth2), 구독/결제이력 CRUD, MySQL 연동, AI 챗봇(Spring AI).
   - `src/main/java/com/subguard/backend/domain/`: JPA 엔티티(User, Subscription, PaymentHistory, MerchantMapping, EmailReceipt).
   - `src/main/java/com/subguard/backend/repository/`: Spring Data JPA 리포지토리.
   - `src/main/java/com/subguard/backend/controller/`: REST 컨트롤러. `SpaController`는 배포 시 React 화면 경로를 `index.html`로 넘긴다(라우트 목록은 `frontend/src/App.tsx`와 `SecurityConfig` permitAll 목록과 함께 맞춘다).
@@ -18,12 +18,13 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
   - `src/main/java/com/subguard/backend/mail/`: Gmail API·IMAP(네이버, Gmail 앱 비밀번호, `ImapMailService`, 받은메일함·사용자 메일함 전체, Gmail은 전체보관함) 영수증 메일 수집, 영수증 키워드 판별, 표준을 어긴 인코딩 헤더 디코딩(`MailHeaders`), 수집 메일 메타데이터 저장.
   - `src/main/java/com/subguard/backend/transaction/`: 은행·카드사 거래내역 CSV 파싱(인코딩 판별, 열 이름 정규화)과 `payment_history` 중복 없는 저장.
   - `src/main/java/com/subguard/backend/subscription/`: 메일·CSV 결제를 정규화된 가맹점명으로 묶어 구독 후보·감지 신뢰도를 계산(`GET /api/subscriptions/candidates`, 후보 자체는 DB에 저장하지 않음). 사용자가 직접 입력한 금액과 목록 숨김(`hidden_at`)만 `subscriptions` 테이블에 `detection_source = MANUAL` 행으로 저장(`PUT /api/subscriptions/amount`, `/hidden`). 결제 주기는 ai-service `/periodicity`로 판별한다. 사용자가 '이 결제는 어떤 서비스'라고 지정한 내용(미확인 결제 확인)은 `merchant_mapping`에 사용자별·금액별로 저장한다(`PUT /api/subscriptions/mapping`). 캘린더 직접 등록(`PUT`·`DELETE /api/subscriptions/registration`, 같은 MANUAL 행의 `billing_cycle`·`billing_anchor`)은 정규화한 이름으로 감지된 구독과 합쳐지고, 이용 빈도(`PUT /api/subscriptions/usage`)와 함께 `RecommendationService`의 해지 추천(`GET /api/subscriptions/recommendations`, 해지 링크는 `CancelLinks`)에 쓰인다. `DashboardService`는 구독 후보로 대시보드 숫자를 계산하고(`GET /api/dashboard/summary`), `SpendingService`는 최근 6개월 구독 지출을 월별·카테고리별·서비스별로 나눈다(`GET /api/dashboard/spending`, 대시보드 추이도 같은 계산).
+  - `src/main/java/com/subguard/backend/chat/`: AI 챗봇(Spring AI 수업 연습 브랜치 기능을 합침). `ChatService`가 한 번의 대화를 나눈다(민감정보 차단 → `CommandService`의 구조화 출력으로 명령 판단 → 확인 카드·Step-back 상담·질문 답변). 질문은 `MyDataService`(내 구독 데이터 글)와 `RagService`(pgvector 검색: 해지 안내 `CancelGuides` + 내 결제 요약, 사용자 필터)로 답하고 `Persona`로 말투를 고른다. `ReportService`는 지출 리포트, `advisor/`는 Masking·MaxCharLength Advisor. ChatClient와 Advisor 체인은 `config/ChatClientConfig`, 벡터 DB는 `config/VectorStoreConfig`. 우리가 만든 지시문에는 SafeGuard 단어(카드번호 등)를 쓰지 않는다(프롬프트 전체를 검사해 스스로 막힘).
   - `src/test/resources/transactions/`: 거래내역 CSV 샘플(가짜 데이터, 은행 EUC-KR·카드 UTF-8). 단위 테스트와 시연에 함께 쓴다.
   - `src/main/resources/application.properties`: DB 접속정보, OAuth2 클라이언트 설정, 프론트엔드 주소(전부 환경변수 참조).
 - `frontend/`: React + TypeScript(Vite) 대시보드 UI. 색상·카드 스타일은 `src/index.css`의 CSS 변수와 공통 클래스를 따른다. 차트는 Recharts, 수동 등록 달력은 FullCalendar를 쓰고, 지출 차트의 카테고리 색은 `src/pages/spendingData.ts`에 고정한다.
   - `src/pages/`: 화면 단위 컴포넌트(Login, DashboardLayout, Overview, MailPage, TransactionsPage, Subscriptions, Spending, CalendarPage, Chatbot).
   - `src/api/`: 백엔드 호출용 fetch 클라이언트. 401 응답은 로그인 화면으로 보내는 신호로 쓰므로, 로그인 세션과 무관한 인증 실패(예: 네이버 앱 비밀번호 오류)는 백엔드에서 401이 아닌 다른 상태 코드로 반환한다.
-- `ai-service/`: FastAPI(Python) AI 서비스. NER, 가맹점명 정규화·클러스터링, 시계열 이상탐지, LLM 기반 RAG 챗봇을 담당하며 backend가 호출하는 구조. 가상환경은 `ai-service/.venv/`.
+- `ai-service/`: FastAPI(Python) AI 서비스. NER, 가맹점명 정규화·클러스터링, 결제 주기 판별, 시계열 이상탐지를 담당하며 backend가 호출하는 구조(챗봇은 backend의 Spring AI). 가상환경은 `ai-service/.venv/`.
   - `app/extraction/`: 메일 본문에서 가맹점·금액·결제일 추출(`rules.py` 정규식, `ner.py` 한국어 NER 모델 지연 로드, `extractor.py` 결합). `POST /extract`. 본문은 저장·로그하지 않는다.
   - `app/normalize/`: 가맹점명 정규화(`normalizer.py` 잡음 제거·사전·유사도 클러스터링, `aliases.py` 서비스 별칭·카테고리 사전). `POST /normalize`.
   - `app/periodicity/`: 결제 날짜 간격으로 결제 주기(매주·매월·3개월·매년)를 판별하고 다음 결제일을 예측(`detector.py`). `POST /periodicity`.
@@ -86,7 +87,8 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (Gmail OAuth2)
 - 네이버메일 IMAP/POP3 접속 정보
 - MySQL 접속 정보(`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`)
-- LLM API 키(RAG 챗봇용, 어떤 provider를 쓸지는 아직 미정이므로 변경 전 확인)
+- 챗봇 LLM: Groq(`GROQ_API_KEY`, 모델 `openai/gpt-oss-120b`, OpenAI 호환 API). provider를 바꾸려면 먼저 확인
+- 챗봇 RAG: 로컬 Ollama(`bge-m3` 임베딩)와 PostgreSQL+pgvector(`VECTOR_DB_PASSWORD`, 기본 `localhost:5432`). 꺼져 있으면 챗봇은 자료 검색 없이 답한다
 - backend ↔ ai-service 간 내부 HTTP 통신(둘 다 떠 있어야 관련 기능이 동작)
 - 환율 API(Frankfurter, 키 없음): 외화 결제를 원화로 바꿀 때 backend가 호출. 실패해도 대시보드는 외화를 따로 표시하며 동작한다
 

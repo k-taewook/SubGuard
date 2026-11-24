@@ -39,6 +39,47 @@ export function apiPut<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
+// SSE로 오는 이벤트를 하나씩 넘겨준다(event 이름, JSON data). error 이벤트는 예외로 바꾼다
+// 스트림 도중 실패는 이미 200 응답이 시작된 뒤라 상태 코드 대신 error 이벤트로 온다
+export async function apiEvents(
+  path: string,
+  body: unknown,
+  onEvent: (event: string, data: unknown) => void,
+): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(body ?? {}),
+  });
+  if (!res.ok || !res.body) {
+    const json = await res.json().catch(() => null);
+    throw new ApiError(res.status, json?.message ?? `요청에 실패했습니다 (${res.status})`);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value.replace(/\r\n/g, '\n');
+    let end;
+    while ((end = buffer.indexOf('\n\n')) >= 0) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      let event = 'message';
+      const data: string[] = [];
+      for (const line of block.split('\n')) {
+        if (line.startsWith('event:')) event = line.slice(6).trim();
+        else if (line.startsWith('data:')) data.push(line.slice(5));
+      }
+      if (data.length === 0) continue;
+      const parsed = JSON.parse(data.join('\n')) as unknown;
+      if (event === 'error') throw new ApiError(503, (parsed as { text: string }).text);
+      onEvent(event, parsed);
+    }
+  }
+}
+
 export function apiDelete<T>(path: string): Promise<T> {
   return request<T>(path, { method: 'DELETE' });
 }

@@ -66,8 +66,12 @@ public class DashboardService {
     }
 
     public Summary summary(User user) {
+        return summary(candidateService.candidates(user));
+    }
+
+    // 이미 계산한 구독 후보로 요약을 만든다(챗봇이 같은 후보로 데이터 글과 명령 처리를 함께 할 때)
+    public Summary summary(SubscriptionCandidateService.Result result) {
         LocalDate today = LocalDate.now(KST);
-        SubscriptionCandidateService.Result result = candidateService.candidates(user);
         List<AiServiceClient.Alert> alerts = aiServiceClient.anomalies(anomalyRequest(result, today));
         return compute(result.candidates(), today, exchangeRateService.current(), alerts);
     }

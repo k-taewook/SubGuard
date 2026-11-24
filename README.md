@@ -4,9 +4,9 @@
 
 ## 구조
 
-- `backend/` — Spring Boot(Java) API 서버. 인증(Gmail OAuth2), 구독/결제이력 CRUD, MySQL 연동.
+- `backend/` — Spring Boot(Java) API 서버. 인증(Gmail OAuth2), 구독/결제이력 CRUD, MySQL 연동, AI 챗봇(Spring AI, RAG).
 - `frontend/` — React + TypeScript(Vite) 대시보드 UI.
-- `ai-service/` — FastAPI(Python) AI 서비스. NER, 가맹점명 정규화, 시계열 이상탐지, LLM 기반 RAG 챗봇을 담당하며 backend가 호출한다.
+- `ai-service/` — FastAPI(Python) AI 서비스. NER, 가맹점명 정규화, 결제 주기 판별, 이상결제 탐지를 담당하며 backend가 호출한다.
 - `db/schema.sql` — MySQL 전체 스키마(사용자, 구독, 결제이력, 가맹점명 매핑, 수집 메일 메타데이터). 새 DB에 적용한다.
 - `db/migrations/` — 이미 스키마가 적용된 기존 DB에 추가로 적용하는 변경분.
 
@@ -31,6 +31,7 @@ cd backend
 ./mvnw spring-boot:run
 ```
 IDE에서 실행할 때는 작업 디렉터리를 `backend/`로 맞춰야 `.env`를 찾는다.
+AI 챗봇을 쓰려면 `backend/.env`에 `GROQ_API_KEY`(Groq 콘솔에서 발급)를, 챗봇의 자료 검색(RAG)까지 쓰려면 pgvector 컨테이너 비밀번호 `VECTOR_DB_PASSWORD`를 넣고 `docker start pgvector`와 Ollama(`bge-m3` 모델)를 켠다. 키가 없거나 pgvector·Ollama가 꺼져 있어도 서버는 뜨고, 챗봇이 안내 문구를 보여주거나 자료 검색 없이 답한다.
 Google OAuth2 클라이언트의 승인된 리디렉션 URI에 `http://localhost:8080/login/oauth2/code/google`을 등록해야 한다. 로그인 후 이동할 프론트엔드 주소는 `FRONTEND_URL`(기본값 `http://localhost:5173`)로 바꿀 수 있다.
 
 ### 메일 수집
@@ -119,6 +120,17 @@ python -m pytest   # 테스트
 - `GET /api/dashboard/spending`: 이번 달을 포함한 최근 6개월의 구독 지출을 월별·카테고리별·서비스별로 나눈다(`subscription/SpendingService.java`). 대상은 구독 후보로 묶인 결제뿐이고(일반 지출 제외), 이번 달은 대시보드와 같이 결제 완료 + 이번 달 안에 남은 결제 예정이라 두 화면의 숫자가 같다.
 - 화면: 6개월 합계·월 평균·가장 많이 쓴 카테고리, 카테고리별로 쌓은 월별 막대(마우스를 올리면 카테고리별 금액), 카테고리별 합계·비중(누르면 서비스별 금액과 결제 수). 차트는 Recharts.
 - 카테고리는 구독 서비스 사전 기준이고 사전에 없는 서비스는 '기타'다. 차트 색은 카테고리마다 고정(영상·음악·클라우드·AI·생산성·멤버십·도서·통신)이고, 나머지(배달·쇼핑·앱마켓·기타)는 '그 외' 회색으로 묶는다.
+
+### AI 챗봇
+Spring AI 수업 연습 브랜치(`spring-week01`~`07`)의 기능을 backend `chat/` 패키지 하나로 합쳤다. 채팅 모델은 Groq `openai/gpt-oss-120b`(OpenAI 호환 API), 임베딩은 로컬 Ollama `bge-m3`, 벡터 DB는 MySQL과 별도인 PostgreSQL+pgvector(`subguard` 스키마)다.
+- `POST /api/chat/stream`(SSE): 먼저 `meta` 이벤트(답의 종류·확인 카드·참고 자료·가린 정보)를 보내고 이어서 답변 조각을 보낸다(`chat/ChatService.java`).
+  1. 민감정보: "카드번호·계좌번호·비밀번호·주민등록번호·CVC·보안카드·OTP"가 들어간 요청은 LLM을 부르지 않고 안내한다. 남은 카드·계좌·전화·주민번호는 LLM에 보내기 전에 `[카드번호]`처럼 가린다(`config/ChatClientConfig.java`의 Advisor 체인: SafeGuard → Masking → MaxCharLength → SimpleLogger).
+  2. 명령 판단: Few-shot 프롬프트 + 구조화 출력으로 문장을 ADD(등록)·CHANGE_AMOUNT(금액 변경)·HIDE(숨기기)·ADVICE(유지·해지 상담)·QUESTION(질문)으로 바꾼다(`chat/CommandService.java`).
+  3. 등록·변경·숨기기는 바로 실행하지 않고 확인 카드로 보여준다. "실행"을 누르면 `POST /api/chat/command/apply`가 처리한다. 새 구독 등록은 캘린더 직접 등록과 같은 저장을 쓴다("매달 15일"이면 이번 달 15일이 지났으면 다음 달 15일부터).
+  4. 상담은 Step-back(판단 기준을 먼저 만들고, 그 기준과 내 결제 데이터로 답하기)으로 답한다.
+  5. 질문은 내 구독 데이터(대시보드와 같은 계산의 이번 달 지출·구독 목록·다가오는 결제·이상결제 알림)와 벡터 DB에서 찾은 자료(서비스별 해지 안내 + 내 결제 요약, topK 5·유사도 0.45 이상, 다른 사용자 결제 문서는 필터로 제외)를 프롬프트에 넣고, 고른 말투(깐깐한 재무설계사·친근한 친구·냉정한 데이터 분석가)와 답변 길이로 실시간 답한다. 내 결제 문서는 데이터가 바뀌면 다음 질문 때 자동으로 다시 넣는다(`chat/RagService.java`).
+- `POST /api/chat/report/stream`: 최근 6개월 지출 리포트(`chat/ReportService.java`). `POST /api/chat/cancel-mail`: 해지 요청 메일 초안(최근 결제를 내 데이터에서 채우고, 이름은 LLM에 보내지 않고 받은 뒤 채움).
+- LLM에는 메일 원문·카드번호를 보내지 않고, 이미 계산된 금액·날짜·서비스 이름만 보낸다. Groq 키 오류·장애는 503, ai-service가 꺼져 있으면 내 데이터 없이 답한다고 안내한다.
 
 ## 배포 (Railway)
 루트 `Dockerfile`이 React를 빌드해 Spring Boot 안에 넣고, 한 주소에서 화면과 API를 함께 서비스한다(세션 쿠키가 같은 주소에서만 전달되기 때문). 로컬 개발 방식(5173 + 8080)은 그대로다.
