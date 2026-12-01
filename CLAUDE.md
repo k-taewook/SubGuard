@@ -23,7 +23,7 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
   - `src/main/resources/application.properties`: DB 접속정보, OAuth2 클라이언트 설정, 프론트엔드 주소(전부 환경변수 참조).
 - `frontend/`: React + TypeScript(Vite) 대시보드 UI. 색상·카드 스타일은 `src/index.css`의 CSS 변수와 공통 클래스를 따른다. 차트는 Recharts, 수동 등록 달력은 FullCalendar를 쓰고, 지출 차트의 카테고리 색은 `src/pages/spendingData.ts`에 고정한다.
   - `src/pages/`: 화면 단위 컴포넌트(Login, DashboardLayout, Overview, MailPage, TransactionsPage, Subscriptions, Spending, CalendarPage, Chatbot).
-  - `src/api/`: 백엔드 호출용 fetch 클라이언트. 401 응답은 로그인 화면으로 보내는 신호로 쓰므로, 로그인 세션과 무관한 인증 실패(예: 네이버 앱 비밀번호 오류)는 백엔드에서 401이 아닌 다른 상태 코드로 반환한다.
+  - `src/api/`: 백엔드 호출용 fetch 클라이언트. 401 응답은 로그인 화면으로 보내는 신호로 쓰므로, 로그인 세션과 무관한 인증 실패(예: 네이버 앱 비밀번호 오류)는 백엔드에서 401이 아닌 다른 상태 코드로 반환한다. 개발 중 backend 주소는 화면을 연 주소의 8080 포트라서, 같은 네트워크의 다른 기기도 내 IP로 접속할 수 있다(backend CORS는 `SecurityConfig`의 내부 IP 5173 허용과 짝).
 - `ai-service/`: FastAPI(Python) AI 서비스. NER, 가맹점명 정규화·클러스터링, 결제 주기 판별, 시계열 이상탐지를 담당하며 backend가 호출하는 구조(챗봇은 backend의 Spring AI). 가상환경은 `ai-service/.venv/`.
   - `app/extraction/`: 메일 본문에서 가맹점·금액·결제일 추출(`rules.py` 정규식, `ner.py` 한국어 NER 모델 지연 로드, `extractor.py` 결합). `POST /extract`. 본문은 저장·로그하지 않는다.
   - `app/normalize/`: 가맹점명 정규화(`normalizer.py` 잡음 제거·사전·유사도 클러스터링, `aliases.py` 서비스 별칭·카테고리 사전). `POST /normalize`.

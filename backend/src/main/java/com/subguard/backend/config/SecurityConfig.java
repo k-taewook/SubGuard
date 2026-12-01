@@ -18,6 +18,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.List;
+import java.util.regex.Pattern;
 
 @Configuration
 public class SecurityConfig {
@@ -61,8 +62,26 @@ public class SecurityConfig {
         return http.build();
     }
 
+    // 같은 네트워크(내부 IP: 10.x, 172.16~31.x, 192.168.x)에서 IP 주소로 연 개발 화면(5173)
+    private static final Pattern LAN_DEV_ORIGIN = Pattern.compile(
+            "http://(10(\\.\\d{1,3}){3}|172\\.(1[6-9]|2\\d|3[01])(\\.\\d{1,3}){2}|192\\.168(\\.\\d{1,3}){2}):5173");
+
+    static boolean lanDevOrigin(String origin) {
+        return origin != null && LAN_DEV_ORIGIN.matcher(origin).matches();
+    }
+
     private CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration config = new CorsConfiguration();
+        // FRONTEND_URL 외에 같은 네트워크의 다른 기기가 내 IP로 연 화면도 받는다
+        CorsConfiguration config = new CorsConfiguration() {
+            @Override
+            public String checkOrigin(String origin) {
+                String allowed = super.checkOrigin(origin);
+                if (allowed == null && lanDevOrigin(origin)) {
+                    return origin;
+                }
+                return allowed;
+            }
+        };
         config.setAllowedOrigins(List.of(frontendUrl));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));

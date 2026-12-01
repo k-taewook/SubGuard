@@ -1,4 +1,6 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
+// 개발 중에는 화면을 연 주소(localhost 또는 같은 네트워크의 내 IP)의 8080 포트가 backend다
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ?? `${window.location.protocol}//${window.location.hostname}:8080`;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -90,4 +92,9 @@ export function apiUpload<T>(path: string, form: FormData): Promise<T> {
 
 export function googleLoginUrl(): string {
   return `${API_BASE_URL}/oauth2/authorization/google`;
+}
+
+// Google은 내부 IP 주소로 돌아오는 로그인을 받지 않아서, 같은 네트워크에서 IP로 접속한 개발 화면은 게스트만 쓸 수 있다
+export function googleLoginAvailable(): boolean {
+  return import.meta.env.VITE_API_BASE_URL !== undefined || ['localhost', '127.0.0.1'].includes(window.location.hostname);
 }
