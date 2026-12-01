@@ -98,7 +98,7 @@ python -m pytest   # 테스트
   - 같은 종류 여러 개: 영상·음악·클라우드·AI·도서 중 같은 카테고리 구독이 2개 이상. '자주 씀'으로 표시한 구독은 남기고(표시가 없으면 가장 비싼 하나를 남긴다고 보고) 아낄 수 있는 최소 금액을 보여준다. 통신·멤버십 등은 서로 다른 혜택이라 보지 않는다.
   - 해지 링크(`subscription/CancelLinks.java`): 계정·구독 관리 페이지로 이어지는 것을 확인한 서비스만 넣었다(Netflix·YouTube·Disney+·Spotify·Apple·Google Play·Google One·Microsoft·Adobe·Dropbox·ChatGPT·Claude 등). App Store·Google Play로 결제한 구독은 앱마켓의 구독 관리 페이지로 연결하고, 주소를 확인하지 못한 서비스는 "앱·웹의 '구독 관리'에서 해지"로 안내한다.
 
-### 수동 등록 (캘린더)
+### 캘린더 (수동 등록)
 - FullCalendar 월 달력에 결제한 날(메일·CSV), 자동 감지한 구독의 결제 예정일, 직접 등록한 결제일을 구분해 보여준다.
 - 날짜를 누르면 그날을 첫 결제일로 구독을 추가하고(서비스명·금액·결제 주기·첫 결제일·카테고리), 일정을 누르면 수정한다. "직접 등록한 구독" 목록에서 수정·삭제할 수 있다.
 - `PUT /api/subscriptions/registration`(등록·수정), `DELETE /api/subscriptions/registration?name=`(삭제). `subscriptions` 테이블의 MANUAL 행에 `billing_cycle`·`billing_anchor`로 저장한다. 이름은 정규화해 저장하므로("넷플릭스" → Netflix) 메일·CSV로 감지된 같은 구독과 하나로 합쳐지고, 등록한 금액·주기·결제일이 우선한다. 감지된 구독이 없으면 등록 정보만으로 구독 후보가 된다(신뢰도 99, '직접 등록한 구독').

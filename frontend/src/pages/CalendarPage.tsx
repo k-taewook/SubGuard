@@ -1,4 +1,4 @@
-// 수동 등록: 월 달력에 결제한 날·결제 예정일·직접 등록한 결제일을 보여주고, 날짜를 눌러 구독을 직접 등록·수정한다
+// 캘린더: 월 달력에 결제한 날·결제 예정일·직접 등록한 결제일을 보여주고, 날짜를 눌러 구독을 직접 등록·수정한다
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -252,7 +252,7 @@ export default function CalendarPage() {
   return (
     <div>
       <div className="cal-title-row">
-        <div className="page-title">수동 등록</div>
+        <div className="page-title">캘린더</div>
         <button type="button" className="btn-primary" onClick={() => openNew(todayIso())}>
           + 구독 추가
         </button>

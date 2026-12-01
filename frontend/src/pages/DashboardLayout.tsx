@@ -9,7 +9,7 @@ const NAV_ITEMS = [
   { to: '/transactions', label: '거래내역' },
   { to: '/subscriptions', label: '구독 목록' },
   { to: '/spending', label: '지출 분석' },
-  { to: '/calendar', label: '수동 등록' },
+  { to: '/calendar', label: '캘린더' },
   { to: '/chatbot', label: 'AI 챗봇' },
 ];
 

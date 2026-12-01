@@ -121,7 +121,7 @@ public class CommandService {
         String saved = candidateService.register(user, null, command.serviceName().strip(), command.amount(),
                 Subscription.BillingCycle.valueOf(cycle.name()), first, null);
         return saved + "을(를) " + CYCLE_LABEL.get(cycle) + " " + NUMBER.format(command.amount()) + "원으로 등록했어요. "
-                + "첫 결제일은 " + first + "이고, 수동 등록 화면의 달력에서 보거나 고칠 수 있어요.";
+                + "첫 결제일은 " + first + "이고, 캘린더 화면에서 보거나 고칠 수 있어요.";
     }
 
     // "매달 15일"의 첫 결제일: 이번 달 15일이 아직 안 지났으면 이번 달, 지났으면 다음 달(그달에 없는 날이면 말일)
