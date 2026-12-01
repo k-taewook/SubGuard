@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { ApiError, apiGet, apiPost } from '../api/client';
+import { useChatSession } from './chatSession';
 import './DashboardLayout.css';
 
 const NAV_ITEMS = [
@@ -19,6 +20,8 @@ export default function DashboardLayout() {
   const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // AI 챗봇 대화는 여기서 들고 있어서 다른 탭에 다녀와도 남는다
+  const chat = useChatSession();
 
   useEffect(() => {
     apiGet<Me>('/api/auth/me')
@@ -70,7 +73,7 @@ export default function DashboardLayout() {
         </div>
       </aside>
       <main className="content">
-        <Outlet />
+        <Outlet context={chat} />
       </main>
     </div>
   );

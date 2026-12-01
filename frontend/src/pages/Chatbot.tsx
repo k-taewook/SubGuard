@@ -2,23 +2,10 @@
 // 말투·답변 길이 선택, 지출 리포트, 해지 요청 메일도 여기서 쓴다(Spring AI 수업 1~5·7주차를 합친 13주차 화면)
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext } from 'react-router-dom';
 import { ApiError, apiEvents, apiGet, apiPost } from '../api/client';
+import type { Action, CardState, ChatSession, Cycle, Message, Source, SubscriptionCommand } from './chatSession';
 import './Chatbot.css';
-
-type Action = 'ADD' | 'CHANGE_AMOUNT' | 'HIDE' | 'ADVICE' | 'QUESTION';
-type Cycle = 'WEEKLY' | 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
-
-type SubscriptionCommand = {
-  action: Action;
-  serviceName: string | null;
-  amount: number | null;
-  currency: string | null;
-  cycle: Cycle | null;
-  billingDay: number | null;
-};
-
-type Source = { type: 'guide' | 'payment'; service: string; text: string; score: number | null };
 
 // 답변보다 먼저 오는 정보: 어떤 종류의 답인지, 확인 카드, 참고 자료, 가린 민감 정보
 type Meta = {
@@ -31,23 +18,6 @@ type Meta = {
   dataAvailable: boolean;
   masked: Record<string, number>;
 };
-
-type CardState = 'pending' | 'running' | 'done' | 'cancelled';
-
-type Message =
-  | { id: number; role: 'user'; text: string }
-  | {
-      id: number;
-      role: 'assistant';
-      text: string;
-      streaming?: boolean;
-      error?: boolean;
-      blocked?: boolean;
-      sources?: Source[];
-      notes?: string[];
-    }
-  | { id: number; role: 'note'; text: string }
-  | { id: number; role: 'command'; command: SubscriptionCommand; firstBillingOn: string | null; state: CardState };
 
 type PersonaOption = { key: string; label: string };
 
@@ -157,12 +127,11 @@ function Sources({ sources }: { sources: Source[] }) {
 
 export default function Chatbot() {
   const navigate = useNavigate();
-  const [messages, setMessages] = useState<Message[]>([]);
+  // 대화·말투·길이는 탭을 옮겨도 남도록 DashboardLayout이 들고 있다(chatSession.ts)
+  const { conversationId, messages, setMessages, busy, setBusy, persona, setPersona, length, setLength, reset } =
+    useOutletContext<ChatSession>();
   const [input, setInput] = useState('');
-  const [busy, setBusy] = useState(false);
   const [personas, setPersonas] = useState<PersonaOption[]>([]);
-  const [persona, setPersona] = useState('PLANNER');
-  const [length, setLength] = useState(400);
   const [services, setServices] = useState<string[]>([]);
   const [mailOpen, setMailOpen] = useState(false);
   const [mail, setMail] = useState({ serviceName: '', reason: '', language: '한국어' });
@@ -210,7 +179,7 @@ export default function Chatbot() {
     setBusy(true);
     let answerId: number | undefined;
     try {
-      await apiEvents('/api/chat/stream', { message, persona, maxCharLength: length }, (event, data) => {
+      await apiEvents('/api/chat/stream', { message, persona, maxCharLength: length, conversationId }, (event, data) => {
         if (event === 'meta') {
           const meta = data as Meta;
           const notes: string[] = [];
@@ -251,7 +220,7 @@ export default function Chatbot() {
   async function apply(id: number, command: SubscriptionCommand) {
     update(id, (m) => (m.role === 'command' ? { ...m, state: 'running' } : m));
     try {
-      const res = await apiPost<{ answer: string }>('/api/chat/command/apply', { command });
+      const res = await apiPost<{ answer: string }>('/api/chat/command/apply', { command, conversationId });
       update(id, (m) => (m.role === 'command' ? { ...m, state: 'done' } : m));
       add({ id: ++nextId, role: 'assistant', text: res.answer });
     } catch (e) {
@@ -330,6 +299,9 @@ export default function Chatbot() {
             <button type="button" className="btn-secondary" onClick={() => setMailOpen(!mailOpen)}>
               해지 요청 메일 쓰기
             </button>
+            <button type="button" className="btn-secondary" disabled={busy || messages.length === 0} onClick={reset}>
+              새 대화
+            </button>
           </div>
         </div>
 
@@ -369,6 +341,8 @@ export default function Chatbot() {
                 내 구독 데이터와 해지 안내 자료로 답해요. 구독 등록·금액 변경·숨기기는 바꾸기 전에 꼭 확인을 받아요.
                 <br />
                 카드번호·계좌번호 같은 숫자는 AI에 보내기 전에 가려요.
+                <br />
+                최근 대화(질문·답 5번)는 기억해서 "그거 해지하려면?"처럼 이어서 물어볼 수 있어요. 새로고침하거나 '새 대화'를 누르면 잊어요.
               </p>
               <div className="chat-examples">
                 {EXAMPLES.map((example) => (

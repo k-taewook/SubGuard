@@ -56,6 +56,11 @@ public class CommandService {
 
             [내 구독 이름]
             %s
+
+            [이전 대화]
+            %s
+            바꿀 대상은 마지막 사용자 문장 하나야. 그 문장에 '그거'·'그 서비스'·'방금 거'처럼 앞에서 말한 것을 가리키는 말이 있으면
+            [이전 대화]에서 그 서비스를 찾아 serviceName을 채워.
             """;
 
     private final ChatClient chatClient;
@@ -67,12 +72,13 @@ public class CommandService {
     }
 
     // .entity(): 응답 형식(JSON 스키마) 지시를 프롬프트에 붙이고, 받은 JSON을 SubscriptionCommand로 바꿔 준다
-    SubscriptionCommand parse(String message, List<Candidate> candidates) {
+    // history: 이전 대화를 줄글로 정리한 것("그거 숨겨줘"의 '그거'를 찾는 데 쓴다)
+    SubscriptionCommand parse(String message, List<Candidate> candidates, String history) {
         String names = candidates.isEmpty() ? "(없음)"
                 : String.join(", ", candidates.stream().map(Candidate::name).toList());
         SubscriptionCommand command = chatClient.prompt()
                 // .system(문자열)은 {}를 템플릿 변수로 볼 수 있어, JSON 예시가 든 글은 SystemMessage로 그대로 넣는다
-                .messages(new SystemMessage(PARSE_SYSTEM.formatted(names)))
+                .messages(new SystemMessage(PARSE_SYSTEM.formatted(names, history)))
                 .user(message)
                 .call()
                 .entity(SubscriptionCommand.class);

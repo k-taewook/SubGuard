@@ -2,7 +2,6 @@ package com.subguard.backend.controller;
 
 import com.subguard.backend.ai.AiServiceUnavailableException;
 import com.subguard.backend.chat.ChatService;
-import com.subguard.backend.chat.CommandService;
 import com.subguard.backend.chat.CommandService.CommandException;
 import com.subguard.backend.chat.Persona;
 import com.subguard.backend.chat.ReportService;
@@ -50,22 +49,23 @@ public class ChatController {
     private static final String LLM_FAILED = "AI 답변을 받지 못했습니다. backend/.env의 GROQ_API_KEY와 인터넷 연결을 확인하세요.";
 
     private final ChatService chatService;
-    private final CommandService commandService;
     private final ReportService reportService;
     private final UserService userService;
 
-    public ChatController(ChatService chatService, CommandService commandService, ReportService reportService,
-                          UserService userService) {
+    public ChatController(ChatService chatService, ReportService reportService, UserService userService) {
         this.chatService = chatService;
-        this.commandService = commandService;
         this.reportService = reportService;
         this.userService = userService;
     }
 
     // persona가 없으면 깐깐한 재무설계사, maxCharLength(답변 길이)가 없으면 길이 지시를 붙이지 않는다
+    // conversationId: 화면이 대화마다 만드는 ID. 같은 ID로 오는 동안 최근 대화를 기억한다(없으면 기억하지 않음)
     public record ChatRequest(@NotBlank @Size(max = 1000) String message, Persona persona,
-                              @Min(50) @Max(2000) Integer maxCharLength) {
+                              @Min(50) @Max(2000) Integer maxCharLength,
+                              @Pattern(regexp = CONVERSATION_ID) String conversationId) {
     }
+
+    private static final String CONVERSATION_ID = "[A-Za-z0-9-]{8,64}";
 
     public record ChatResponse(String answer) {
     }
@@ -77,7 +77,7 @@ public class ChatController {
     public record PersonaOption(String key, String label) {
     }
 
-    public record ApplyRequest(@NotNull SubscriptionCommand command) {
+    public record ApplyRequest(@NotNull SubscriptionCommand command, @Pattern(regexp = CONVERSATION_ID) String conversationId) {
     }
 
     // language: 한국어 또는 영어(해외 서비스 고객센터용)
@@ -94,8 +94,8 @@ public class ChatController {
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<Object>> chat(Authentication authentication, @Valid @RequestBody ChatRequest request) {
         Persona persona = request.persona() != null ? request.persona() : Persona.PLANNER;
-        ChatService.Turn turn = chatService.turn(current(authentication), persona, request.message(),
-                request.maxCharLength());
+        ChatService.Turn turn = chatService.turn(current(authentication), request.conversationId(), persona,
+                request.message(), request.maxCharLength());
         return Flux.concat(Flux.just(ServerSentEvent.<Object>builder(turn.meta()).event("meta").build()),
                 chunks(turn.answer()));
     }
@@ -103,7 +103,8 @@ public class ChatController {
     // 확인 카드에서 "실행"을 눌렀을 때만 실제로 등록·변경·숨김을 한다
     @PostMapping("/command/apply")
     public ChatResponse apply(Authentication authentication, @Valid @RequestBody ApplyRequest request) {
-        return new ChatResponse(commandService.apply(current(authentication), request.command(), LocalDate.now(KST)));
+        return new ChatResponse(chatService.apply(current(authentication), request.conversationId(), request.command(),
+                LocalDate.now(KST)));
     }
 
     // 최근 6개월 지출 리포트(2주차: 저수준 ChatModel.stream())
