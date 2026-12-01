@@ -2,13 +2,16 @@ package com.subguard.backend.chat;
 
 import com.subguard.backend.config.ChatClientConfig;
 import com.subguard.backend.domain.User;
+import com.subguard.backend.subscription.DashboardService;
+import com.subguard.backend.subscription.RecommendationService;
+import com.subguard.backend.subscription.SpendingService;
 import com.subguard.backend.subscription.SubscriptionCandidateService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.test.util.ReflectionTestUtils;
 import reactor.core.publisher.Flux;
 
@@ -32,9 +35,12 @@ class ChatServiceTest {
     private final MyDataService myDataService = mock(MyDataService.class);
     private final RagService ragService = mock(RagService.class);
     private final User user = new User();
+    private final SubscriptionTools tools = new SubscriptionTools(mock(SpendingService.class),
+            mock(RecommendationService.class), mock(DashboardService.class));
 
     private ChatService service(String parsed) {
-        when(chatModel.getOptions()).thenReturn(ChatOptions.builder().build());
+        // 도구(Tool Calling)는 ToolCallingChatOptions일 때만 요청에 붙는다(실제 OpenAI 옵션도 이 형식)
+        when(chatModel.getOptions()).thenReturn(ToolCallingChatOptions.builder().build());
         when(chatModel.call(any(Prompt.class))).thenReturn(ChatTestData.reply(parsed));
         when(chatModel.stream(any(Prompt.class))).thenReturn(Flux.just(ChatTestData.reply("이번 달은 "),
                 ChatTestData.reply("28,800원이에요.")));
@@ -44,7 +50,7 @@ class ChatServiceTest {
                 List.of(new RagService.Source("guide", "Netflix", "넷플릭스 해지 방법: 계정 > 멤버십 취소", 0.8)), true));
         var client = ChatClientConfig.guarded(org.springframework.ai.chat.client.ChatClient.builder(chatModel));
         CommandService commands = new CommandService(client, mock(SubscriptionCandidateService.class));
-        return new ChatService(client, myDataService, commands, ragService);
+        return new ChatService(client, myDataService, commands, ragService, tools);
     }
 
     @Test
@@ -166,6 +172,47 @@ class ChatServiceTest {
         assertThat(ChatService.forMemory("앱에서 계정 비밀번호와 OTP를 입력하세요")).isEqualTo("앱에서 계정 민감 정보와 민감 정보를 입력하세요");
         assertThat(ChatClientConfig.sensitive(ChatService.forMemory("카드번호 cvc 확인"))).isFalse();
         assertThat(ChatService.forMemory("가".repeat(500))).hasSize(ChatService.MEMORY_ANSWER_CHARS + 1);
+    }
+
+    // 질문 답변에는 조회 도구 4개가 붙고, 누구의 데이터인지는 AI가 고르는 값(도구 입력)이 아니라 서버가 넣는 ToolContext에만 있다
+    @Test
+    void questionAttachesReadOnlyToolsWithServerSideUser() {
+        service(QUESTION).turn(user, null, Persona.PLANNER, "넷플릭스 언제부터 썼어?", null).answer().collectList().block();
+
+        ArgumentCaptor<Prompt> stream = ArgumentCaptor.forClass(Prompt.class);
+        verify(chatModel).stream(stream.capture());
+        ToolCallingChatOptions options = (ToolCallingChatOptions) stream.getValue().getOptions();
+        assertThat(options.getToolCallbacks()).extracting(t -> t.getToolDefinition().name())
+                .containsExactlyInAnyOrder("getPaymentHistory", "getSpendingTrend", "getCancelRecommendations",
+                        "getMonthOverMonthChanges");
+        assertThat(options.getToolCallbacks()).allSatisfy(t ->
+                assertThat(t.getToolDefinition().inputSchema()).doesNotContainIgnoringCase("user"));
+        assertThat(options.getToolContext()).containsEntry(SubscriptionTools.USER, user);
+    }
+
+    // 서비스를 정하지 않은 상담("뭐 끊으면 좋을까?")은 질문으로 답해, 상담 프롬프트에 "null"이 들어가지 않는다
+    @Test
+    void adviceWithoutServiceIsAnsweredAsQuestion() {
+        ChatService.Turn turn = service("""
+                {"action":"ADVICE","serviceName":null,"amount":null,"currency":null,"cycle":null,"billingDay":null}""")
+                .turn(user, null, Persona.PLANNER, "뭐 끊으면 돈 아낄 수 있을까?", null);
+        turn.answer().collectList().block();
+
+        assertThat(turn.meta().kind()).isEqualTo("answer");
+        ArgumentCaptor<Prompt> stream = ArgumentCaptor.forClass(Prompt.class);
+        verify(chatModel).stream(stream.capture());
+        assertThat(stream.getValue().getContents()).doesNotContain("null");
+    }
+
+    @Test
+    void noToolsWhenMyDataIsUnavailable() {
+        ChatService service = service(QUESTION);
+        when(myDataService.snapshot(any())).thenReturn(new MyDataService.MyData(List.of(), MyDataService.UNAVAILABLE, false));
+        service.turn(user, null, Persona.PLANNER, "넷플릭스 언제부터 썼어?", null).answer().collectList().block();
+
+        ArgumentCaptor<Prompt> stream = ArgumentCaptor.forClass(Prompt.class);
+        verify(chatModel).stream(stream.capture());
+        assertThat(((ToolCallingChatOptions) stream.getValue().getOptions()).getToolCallbacks()).isNullOrEmpty();
     }
 
     // SafeGuard는 지시문까지 포함한 프롬프트 전체를 보므로, 우리가 만든 지시문에 막히는 단어가 있으면 기능이 스스로 막힌다

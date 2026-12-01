@@ -30,6 +30,7 @@ import java.util.regex.Pattern;
 // 3-1) 등록·금액 변경·숨김이면 확인 카드 3-2) "계속 쓸까?"면 Step-back 상담
 // 3-3) 그 밖의 질문이면 내 구독 데이터(3주차)와 벡터 DB에서 찾은 자료(5주차 RAG)로, 고른 말투로 실시간 답변(2주차)
 // 최근 대화는 Chat Memory로 기억해서 "그거 해지하려면?"처럼 이어서 물을 수 있다(14주차)
+// 결제 내역·6개월 추이·해지 추천·전월 대비 변동은 AI가 필요할 때 조회 도구(SubscriptionTools, Tool Calling)로 본다(14주차)
 @Service
 public class ChatService {
 
@@ -61,16 +62,18 @@ public class ChatService {
     private final MyDataService myDataService;
     private final CommandService commandService;
     private final RagService ragService;
+    private final SubscriptionTools subscriptionTools;
     private final ChatMemory memory = MessageWindowChatMemory.builder().maxMessages(MEMORY_MESSAGES).build();
     // 사용자별 지금 대화. 화면에서 새 대화를 시작하면(새로고침·로그아웃·'새 대화') 새 ID가 오고, 이전 대화 기억은 지운다
     private final Map<String, String> currentConversation = new ConcurrentHashMap<>();
 
     public ChatService(ChatClient chatClient, MyDataService myDataService, CommandService commandService,
-                       RagService ragService) {
+                       RagService ragService, SubscriptionTools subscriptionTools) {
         this.chatClient = chatClient;
         this.myDataService = myDataService;
         this.commandService = commandService;
         this.ragService = ragService;
+        this.subscriptionTools = subscriptionTools;
     }
 
     // conversationId가 없으면 이전 대화 없이 이번 질문만으로 답한다
@@ -87,7 +90,10 @@ public class ChatService {
         MyDataService.MyData data = myDataService.snapshot(user);
         SubscriptionCommand command = commandService.parse(message, data.candidates(), historyText(history));
         log.info("챗봇 명령 변환: action={}, 이전 메시지 {}개", command.action(), history.size());
-        return switch (command.action()) {
+        // "뭐 끊으면 좋을까?"처럼 서비스를 정하지 않은 상담은 한 구독 상담(Step-back)이 아니라 질문으로 답한다(해지 추천 도구를 쓸 수 있게)
+        Action action = command.action() == Action.ADVICE
+                && (command.serviceName() == null || command.serviceName().isBlank()) ? Action.QUESTION : command.action();
+        return switch (action) {
             case ADD, CHANGE_AMOUNT, HIDE -> {
                 remember(key, masked.text(), "확인 카드를 보여줬어요(사용자가 '실행'을 눌러야 바뀜): " + cardSummary(command));
                 yield new Turn(new Meta("command", command,
@@ -109,14 +115,18 @@ public class ChatService {
                 List<Message> messages = new ArrayList<>();
                 messages.add(ChatPrompts.chatSystem(persona, data.text(), RagService.references(found), today));
                 messages.addAll(history);
-                Flux<String> answer = chatClient.prompt()
+                ChatClient.ChatClientRequestSpec request = chatClient.prompt()
                         .messages(messages)
                         .user(message)
                         .advisors(a -> {
                             if (maxCharLength != null) a.param(MaxCharLengthAdvisor.MAX_CHAR_LENGTH, maxCharLength);
-                        })
-                        .stream()
-                        .content();
+                        });
+                // Tool Calling: 자세한 내용은 AI가 조회 도구를 불러 본다(데이터를 못 읽었으면 도구도 쓸 수 없다)
+                if (data.available()) {
+                    request = request.tools(subscriptionTools)
+                            .toolContext(SubscriptionTools.context(user, data.candidates()));
+                }
+                Flux<String> answer = request.stream().content();
                 yield new Turn(new Meta("answer", null, null, null, found.sources(), found.available(),
                         data.available(), masked.counts()), remembering(key, masked.text(), answer));
             }

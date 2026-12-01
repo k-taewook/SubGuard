@@ -5,6 +5,7 @@ import com.subguard.backend.chat.advisor.MaxCharLengthAdvisor;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.SafeGuardAdvisor;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
+import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
@@ -25,6 +26,12 @@ public class ChatClientConfig {
     @Bean
     public ChatClient chatClient(ChatClient.Builder builder) {
         return guarded(builder);
+    }
+
+    // Spring AI가 기본 ToolCallingManager 대신 이것을 OpenAI(Groq) 채팅 모델에 넣는다(도구 호출 뒤 추론 내용 제거)
+    @Bean
+    public ToolCallingManager toolCallingManager() {
+        return new ReasoningStrippingToolCallingManager(ToolCallingManager.builder().build());
     }
 
     // 테스트에서도 같은 체인을 쓰도록 분리
