@@ -34,7 +34,8 @@ Codex와 다른 코딩 에이전트는 이 저장소에서 작업할 때 아래 
 - `db/migrations/`: 이미 스키마가 적용된 DB에 추가로 적용하는 변경분. 스키마를 바꿀 때는 `schema.sql`과 새 마이그레이션 파일을 함께 갱신한다.
 - `md_file/`: 프로젝트 계획, 주차별 진행 노트, 검증 기록 등 문서.
 - `.claude/launch.json`: 로컬 미리보기용 dev 서버 설정(frontend).
-- `Dockerfile`, `.dockerignore`: Railway 배포용 단일 이미지(frontend 빌드를 backend `static/`에 넣어 한 주소에서 서비스). 배포 절차는 README 참고.
+- `Dockerfile`, `.dockerignore`: 배포용 단일 이미지(frontend 빌드를 backend `static/`에 넣어 한 주소에서 서비스). 이번 학기에는 배포하지 않기로 해서 README에서 배포 절차를 뺐다(예전 절차는 git 기록에 있음).
+- `docs/`: `details.md`(기능별 동작 규칙, README에서 옮겨 온 자세한 설명)와 README 사진(`images/`, 가짜 데이터로 찍음). README는 처음 보는 사람용 소개·실행 방법만 둔다.
 
 작업을 시작할 때는 위 서비스 중 어느 것을 변경하는지 먼저 식별한다. 세 서비스는 각자의 빌드/실행 방식과 언어가 다르므로 하나의 스크립트처럼 취급하지 않는다.
 
